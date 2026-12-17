@@ -194,9 +194,9 @@
           </div>
 
           <div class="formula-item">
-            <div class="formula-item-title">Arredondamento — Padrão IFCE (Q-Acadêmico)</div>
+            <div class="formula-item-title">Arredondamento em cascata — Padrão IFCE (Q-Acadêmico)</div>
             <div class="formula-item-desc">
-              As médias (N1, N2, MS e MF) são exibidas com <strong>1 casa decimal</strong> usando arredondamento matemático padrão (<em>half-up</em>): centésimas ≥ 5 arredondam para cima (ex.: 6,95 → 7,0; 4,95 → 5,0) e &lt; 5 mantêm a primeira casa (ex.: 6,94 → 6,9; 7,02 → 7,0). A MS é calculada com os valores exatos de N1 e N2 e arredondada ao final; a situação acadêmica usa os valores já arredondados.
+              Cada etapa é arredondada para <strong>1 casa decimal</strong> (<em>half-up</em>: centésimas ≥ 5 arredondam para cima; &lt; 5 mantêm a primeira casa) antes de entrar na etapa seguinte: <strong>N1</strong> e <strong>N2</strong> arredondadas são usadas no cálculo da <strong>MS</strong>, e a <strong>MS</strong> arredondada é usada na <strong>MF</strong>. A situação acadêmica usa sempre os valores arredondados.
             </div>
           </div>
         </div>

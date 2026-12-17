@@ -5,10 +5,10 @@ Aplicativo mobile-first (Progressive Web App) para cálculo instantâneo e geren
 ## Regras Matemáticas (Padrão IFCE / Q-Acadêmico)
 
 - **Entradas (`AV1`, `AV2` e `AF`):** aceitam notas de `0` a `10` com até 2 casas decimais, sem arredondar o valor digitado.
-- **Arredondamento (1 casa decimal — *half-up*):** todas as médias exibidas (`N1`, `N2`, `MS` e `MF`) usam arredondamento matemático padrão para 1 casa decimal (centésimas `≥ 5` arredondam para cima; `< 5` mantêm a primeira casa decimal — ex.: `6,95 → 7,0`, `6,94 → 6,9`, `7,02 → 7,0`). Quando o valor exato difere do exibido, ele aparece discretamente na tela da disciplina (`Exato: ...`).
-- **Etapa N1 (Peso 2):** `N1 = (AV1 + AV2) / 2`
-- **Etapa N2 (Peso 3):** `N2 = (AV1 + AV2) / 2`
-- **Média Semestral (MS):** calculada com os valores exatos de `N1` e `N2` (`MS = ((N1 × 2) + (N2 × 3)) / 5`) e arredondada para 1 casa decimal.
+- **Arredondamento em cascata (1 casa decimal — *half-up*):** cada etapa (`N1`, `N2`, `MS` e `MF`) é arredondada para 1 casa decimal (centésimas `≥ 5` arredondam para cima; `< 5` mantêm a primeira casa) antes de ser usada no cálculo seguinte — fiel ao Q-Acadêmico do IFCE. Quando o valor imediatamente anterior ao arredondamento difere do exibido, ele aparece discretamente na tela da disciplina (`Exato: ...`).
+- **Etapa N1 (Peso 2):** `N1 = round1((AV1 + AV2) / 2)`
+- **Etapa N2 (Peso 3):** `N2 = round1((AV1 + AV2) / 2)`
+- **Média Semestral (MS):** calculada com `N1` e `N2` já arredondadas (`MS = round1(((N1 × 2) + (N2 × 3)) / 5)`).
 - **Critérios de aprovação (sobre `MS` arredondada):**
   - `MS ≥ 7,0` → Aprovado diretamente
   - `3,0 ≤ MS < 7,0` → Avaliação Final (AF)

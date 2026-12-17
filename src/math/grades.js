@@ -2,25 +2,25 @@
  * Pondera — Motor Matemático de Cálculo de Médias Acadêmicas
  * Lógica 100% pura e desacoplada da interface.
  *
- * Regras oficiais (padrão IFCE / Q-Acadêmico):
- * - N1 = (AV1 + AV2) / 2 (peso 2)
- * - N2 = (AV1 + AV2) / 2 (peso 3)
- * - MS = ((N1_exata * 2) + (N2_exata * 3)) / 5 -> arredondada para 1 casa decimal (half-up)
- * - Arredondamento half-up para 1 casa decimal:
+ * Regras oficiais (padrão IFCE / Q-Acadêmico — arredondamento em cascata):
+ * - N1 = roundHalfUp1((AV1 + AV2) / 2) (peso 2)
+ * - N2 = roundHalfUp1((AV1 + AV2) / 2) (peso 3)
+ * - MS = roundHalfUp1(((N1_arredondada * 2) + (N2_arredondada * 3)) / 5)
+ * - Arredondamento half-up para 1 casa decimal em cada etapa:
  *     centésimas >= 5 arredonda para cima; centésimas < 5 mantém a primeira casa decimal
- *     (ex.: 6,95 -> 7,0 | 6,94 -> 6,9 | 7,02 -> 7,0 | 3,55 -> 3,6 | 7,05 -> 7,1)
+ *     (ex.: Cálculo I -> N1 4,0/4,9 = 4,45 -> 4,5; N2 6,5/7,0 = 6,75 -> 6,8; MS = 5,88 -> 5,9)
  * - Critérios (avaliados sobre os valores arredondados):
  *     MS >= 7,0       -> Aprovado diretamente
  *     3,0 <= MS < 7,0 -> Avaliação Final (AF)
  *     MS < 3,0        -> Reprovado diretamente
  * - Avaliação Final:
  *     AF necessária = 10 - MS_arredondada (conservadora, limitada a 0..10)
- *     MF = (MS_arredondada + AF) / 2 -> arredondada para 1 casa decimal (half-up)
+ *     MF = roundHalfUp1((MS_arredondada + AF) / 2)
  *     Aprovado na AF se MF_arredondada >= 5,0
  * - Notas parciais (1 a 3 preenchidas):
- *     Calcula prévia ao vivo (vazios = 0 para msParcial, vazios = 10 para msMaxima) sem alterar os dados salvos,
- *     lista as avaliações faltantes e calcula a meta mínima igual nas notas restantes usando os limiares
- *     exatos de arredondamento IFCE (6,95 para 7,0 e 2,95 para 3,0).
+ *     Aplica a mesma pipeline em cascata (vazios = 0 para msParcial, vazios = 10 para msMaxima)
+ *     sem alterar os dados salvos, e busca a meta mínima igual nas notas restantes (0,0..10,0 em passos de 0,1)
+ *     testando a própria pipeline em cascata.
  */
 (function (global) {
   'use strict';
@@ -200,12 +200,12 @@
   }
 
   /**
-   * Calcula a Média Semestral (MS) exata usando os valores exatos de N1 e N2:
+   * Calcula a Média Semestral (MS) bruta usando N1 e N2 (já arredondadas na cascata):
    * MS = ((N1 * 2) + (N2 * 3)) / 5.
    */
-  function calculateSemesterAverage(n1, n2) {
-    if (n1 === null || n2 === null) return null;
-    return normalizeFloat(((n1 * WEIGHT_N1) + (n2 * WEIGHT_N2)) / WEIGHT_TOTAL);
+  function calculateSemesterAverage(n1Rounded, n2Rounded) {
+    if (n1Rounded === null || n2Rounded === null) return null;
+    return normalizeFloat(((n1Rounded * WEIGHT_N1) + (n2Rounded * WEIGHT_N2)) / WEIGHT_TOTAL);
   }
 
   /**
@@ -233,15 +233,37 @@
   }
 
   /**
-   * Calcula a nota mínima segura com 1 casa decimal (teto) nas avaliações restantes
-   * para atingir um alvo exato (ex.: 6,95 -> 7,0 ou 2,95 -> 3,0).
+   * Simula a pipeline em cascata substituindo campos vazios por `fillValue` (0, 10 ou nota candidata).
    */
-  function calculateSafeTargetGrade(targetExact, msParcialExact, missingWeightSum) {
-    if (!Number.isFinite(missingWeightSum) || missingWeightSum <= 0) return null;
-    const raw = (targetExact - msParcialExact) / missingWeightSum;
-    if (raw <= 0) return 0;
-    const safe = Math.ceil(raw * 10 - 1e-9) / 10;
-    return normalizeFloat(Math.max(0, safe));
+  function simulateCascadeMS(values, fillValue) {
+    const n1Raw = calculateStageAverage(
+      values.n1Av1 !== null ? values.n1Av1 : fillValue,
+      values.n1Av2 !== null ? values.n1Av2 : fillValue
+    );
+    const n2Raw = calculateStageAverage(
+      values.n2Av1 !== null ? values.n2Av1 : fillValue,
+      values.n2Av2 !== null ? values.n2Av2 : fillValue
+    );
+    const n1Rounded = roundHalfUp1(n1Raw);
+    const n2Rounded = roundHalfUp1(n2Raw);
+    const msExact = calculateSemesterAverage(n1Rounded, n2Rounded);
+    const ms = roundHalfUp1(msExact);
+    return { n1Raw, n1Rounded, n2Raw, n2Rounded, msExact, ms };
+  }
+
+  /**
+   * Busca a menor nota igual (0,0 a 10,0 em passos de 0,1) nas avaliações restantes
+   * que faz a própria pipeline em cascata atingir `ms >= targetRounded` (7,0 ou 3,0).
+   */
+  function calculateSafeTargetGrade(values, targetRounded) {
+    for (let t = 0; t <= 100; t++) {
+      const candidate = t / 10;
+      const sim = simulateCascadeMS(values, candidate);
+      if (sim.ms >= targetRounded) {
+        return normalizeFloat(candidate);
+      }
+    }
+    return null;
   }
 
   /**
@@ -314,27 +336,13 @@
       return null;
     }
 
-    const n1WithZero = calculateStageAverage(
-      values.n1Av1 !== null ? values.n1Av1 : MIN_GRADE,
-      values.n1Av2 !== null ? values.n1Av2 : MIN_GRADE
-    );
-    const n2WithZero = calculateStageAverage(
-      values.n2Av1 !== null ? values.n2Av1 : MIN_GRADE,
-      values.n2Av2 !== null ? values.n2Av2 : MIN_GRADE
-    );
-    const msParcialExact = calculateSemesterAverage(n1WithZero, n2WithZero);
-    const msParcial = roundHalfUp1(msParcialExact);
+    const zeroSim = simulateCascadeMS(values, MIN_GRADE);
+    const msParcialExact = zeroSim.msExact;
+    const msParcial = zeroSim.ms;
 
-    const n1WithMax = calculateStageAverage(
-      values.n1Av1 !== null ? values.n1Av1 : MAX_GRADE,
-      values.n1Av2 !== null ? values.n1Av2 : MAX_GRADE
-    );
-    const n2WithMax = calculateStageAverage(
-      values.n2Av1 !== null ? values.n2Av1 : MAX_GRADE,
-      values.n2Av2 !== null ? values.n2Av2 : MAX_GRADE
-    );
-    const msMaximaExact = calculateSemesterAverage(n1WithMax, n2WithMax);
-    const msMaxima = roundHalfUp1(msMaximaExact);
+    const maxSim = simulateCascadeMS(values, MAX_GRADE);
+    const msMaximaExact = maxSim.msExact;
+    const msMaxima = maxSim.ms;
 
     const missingWeightSum = normalizeFloat(
       missingSpecs.reduce((acc, spec) => acc + spec.weight, 0)
@@ -360,20 +368,20 @@
       situacaoParcialCardLabel = 'Parcial (AF)';
     }
 
-    const canPassDirect = msMaximaExact >= TARGET_DIRECT_EXACT - 1e-9;
-    const canReachAF = msMaximaExact >= TARGET_AF_EXACT - 1e-9;
+    const canPassDirect = msMaxima >= APPROVAL_THRESHOLD;
+    const canReachAF = msMaxima >= FINAL_EXAM_MIN_THRESHOLD;
 
     const neededForDirect = directGuaranteed
       ? 0
       : canPassDirect
-      ? calculateSafeTargetGrade(TARGET_DIRECT_EXACT, msParcialExact, missingWeightSum)
+      ? calculateSafeTargetGrade(values, APPROVAL_THRESHOLD)
       : null;
 
     const neededForAF =
       msParcial >= FINAL_EXAM_MIN_THRESHOLD
         ? 0
         : canReachAF
-        ? calculateSafeTargetGrade(TARGET_AF_EXACT, msParcialExact, missingWeightSum)
+        ? calculateSafeTargetGrade(values, FINAL_EXAM_MIN_THRESHOLD)
         : null;
 
     const missingCount = missingLabels.length;
@@ -433,13 +441,7 @@
     const partialFormulaResult = differsFromRounded(msParcialExact, msParcial)
       ? `${formatExactGrade(msParcialExact)} → ${formatGrade(msParcial)}`
       : formatGrade(msParcial);
-    const n1ZeroStr = differsFromRounded(n1WithZero, roundHalfUp1(n1WithZero))
-      ? formatExactGrade(n1WithZero)
-      : formatGrade(n1WithZero);
-    const n2ZeroStr = differsFromRounded(n2WithZero, roundHalfUp1(n2WithZero))
-      ? formatExactGrade(n2WithZero)
-      : formatGrade(n2WithZero);
-    const partialFormulaText = `Prévia (vazios = 0): ((${n1ZeroStr} × 2) + (${n2ZeroStr} × 3)) ÷ 5 = ${partialFormulaResult}`;
+    const partialFormulaText = `Prévia (vazios = 0): ((${formatGrade(zeroSim.n1Rounded)} × 2) + (${formatGrade(zeroSim.n2Rounded)} × 3)) ÷ 5 = ${partialFormulaResult}`;
 
     return {
       filledCount,
@@ -532,13 +534,14 @@
     const missingLabels = missingSpecs.map((s) => s.label);
     const filledCount = EVALUATION_SPECS.filter((s) => values[s.key] !== null).length;
 
-    // Médias exatas e arredondadas das etapas (1 casa decimal half-up)
+    // Médias brutas e arredondadas em cascata (1 casa decimal half-up em cada etapa)
     const n1Exact = calculateStageAverage(values.n1Av1, values.n1Av2);
     const n2Exact = calculateStageAverage(values.n2Av1, values.n2Av2);
     const n1 = roundHalfUp1(n1Exact);
     const n2 = roundHalfUp1(n2Exact);
 
-    const msExact = hasCoreErrors ? null : calculateSemesterAverage(n1Exact, n2Exact);
+    // MS usa N1 e N2 já arredondadas (cascata fiel ao Q-Acadêmico)
+    const msExact = hasCoreErrors ? null : calculateSemesterAverage(n1, n2);
     const ms = roundHalfUp1(msExact);
 
     // Projeção ao vivo quando 1 a 3 notas preenchidas e sem erros nos campos principais
@@ -633,15 +636,13 @@
       ? partial.guidance
       : calculateMissingGuidance(values);
 
-    // Fórmula preenchida para transparência do cálculo
+    // Fórmula preenchida para transparência do cálculo (reflete N1 e N2 arredondadas usadas na cascata)
     let formulaText = 'MS = ((N1 × 2) + (N2 × 3)) ÷ 5';
-    if (n1Exact !== null && n2Exact !== null && msExact !== null && ms !== null) {
-      const n1Display = differsFromRounded(n1Exact, n1) ? formatExactGrade(n1Exact) : formatGrade(n1);
-      const n2Display = differsFromRounded(n2Exact, n2) ? formatExactGrade(n2Exact) : formatGrade(n2);
+    if (n1 !== null && n2 !== null && msExact !== null && ms !== null) {
       const msResult = differsFromRounded(msExact, ms)
         ? `${formatExactGrade(msExact)} → ${formatGrade(ms)}`
         : formatGrade(ms);
-      formulaText = `((${n1Display} × 2) + (${n2Display} × 3)) ÷ 5 = ${msResult}`;
+      formulaText = `((${formatGrade(n1)} × 2) + (${formatGrade(n2)} × 3)) ÷ 5 = ${msResult}`;
     } else if (partial) {
       formulaText = partial.partialFormulaText;
     }
@@ -737,6 +738,7 @@
     calculateSemesterAverage,
     calculateRequiredAF,
     calculateFinalAverage,
+    simulateCascadeMS,
     calculateSafeTargetGrade,
     calculateStageTarget,
     calculatePartialProjection,

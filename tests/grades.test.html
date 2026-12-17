@@ -81,10 +81,12 @@
         assertEqual(ev.mf, null, 'MF deve ser null');
       });
 
-      // 2. Arredondamento IFCE: MS = 6,95 -> exibe 7,0 (Aprovado diretamente)
-      test('Arredondamento MS = 6,95 -> exibe 7,0 (Aprovado diretamente, sem AF)', () => {
+      // 2. Arredondamento IFCE: 6,95 -> exibe 7,0 (Aprovado diretamente)
+      test('Arredondamento 6,95 -> exibe 7,0 (Aprovado diretamente, sem AF)', () => {
+        assertEqual(M.roundHalfUp1(6.95), 7.0, 'roundHalfUp1(6.95)');
         const ev = M.evaluateSubject({ n1Av1: '6,95', n1Av2: '6,95', n2Av1: '6,95', n2Av2: '6,95' });
-        assertEqual(M.formatExactGrade(ev.msExact), '6,95', 'MS exata');
+        assertEqual(M.formatExactGrade(ev.n1Exact), '6,95', 'N1 bruta');
+        assertEqual(M.formatGrade(ev.n1), '7,0', 'N1 arredondada');
         assertEqual(M.formatGrade(ev.ms), '7,0', 'MS arredondada');
         assertEqual(ev.statusCode, 'approved', 'statusCode');
         assertEqual(ev.needsAF, false, 'needsAF');
@@ -92,18 +94,21 @@
 
       // 3. Arredondamento IFCE: MS = 6,94 -> exibe 6,9 (Avaliação Final)
       test('Arredondamento MS = 6,94 -> exibe 6,9 (Avaliação Final, AF necessária = 3,1)', () => {
-        const ev = M.evaluateSubject({ n1Av1: '6,94', n1Av2: '6,94', n2Av1: '6,94', n2Av2: '6,94' });
-        assertEqual(M.formatExactGrade(ev.msExact), '6,94', 'MS exata');
+        // N1 = 7,0; N2 = 6,9 -> MS bruta = ((7,0*2)+(6,9*3))/5 = 6,94 -> 6,9
+        const ev = M.evaluateSubject({ n1Av1: '7,0', n1Av2: '7,0', n2Av1: '6,8', n2Av2: '7,0' });
+        assertEqual(M.formatExactGrade(ev.msExact), '6,94', 'MS bruta');
         assertEqual(M.formatGrade(ev.ms), '6,9', 'MS arredondada');
         assertEqual(ev.statusCode, 'final_exam', 'statusCode');
         assertEqual(ev.needsAF, true, 'needsAF');
         assertEqual(M.formatGrade(ev.requiredAF.clamped), '3,1', 'AF necessária conservadora (10 - 6,9)');
       });
 
-      // 4. Arredondamento IFCE: MS = 2,95 -> exibe 3,0 (Avaliação Final)
-      test('Arredondamento MS = 2,95 -> exibe 3,0 (Avaliação Final, AF necessária = 7,0)', () => {
+      // 4. Arredondamento IFCE: 2,95 -> exibe 3,0 (Avaliação Final)
+      test('Arredondamento 2,95 -> exibe 3,0 (Avaliação Final, AF necessária = 7,0)', () => {
+        assertEqual(M.roundHalfUp1(2.95), 3.0, 'roundHalfUp1(2.95)');
         const ev = M.evaluateSubject({ n1Av1: '2,95', n1Av2: '2,95', n2Av1: '2,95', n2Av2: '2,95' });
-        assertEqual(M.formatExactGrade(ev.msExact), '2,95', 'MS exata');
+        assertEqual(M.formatExactGrade(ev.n1Exact), '2,95', 'N1 bruta');
+        assertEqual(M.formatGrade(ev.n1), '3,0', 'N1 arredondada');
         assertEqual(M.formatGrade(ev.ms), '3,0', 'MS arredondada');
         assertEqual(ev.statusCode, 'final_exam', 'statusCode');
         assertEqual(ev.needsAF, true, 'needsAF');
@@ -112,8 +117,9 @@
 
       // 5. Arredondamento IFCE: MS = 2,94 -> exibe 2,9 (Reprovado diretamente)
       test('Arredondamento MS = 2,94 -> exibe 2,9 (Reprovado diretamente, sem AF)', () => {
-        const ev = M.evaluateSubject({ n1Av1: '2,94', n1Av2: '2,94', n2Av1: '2,94', n2Av2: '2,94', af: '10' });
-        assertEqual(M.formatExactGrade(ev.msExact), '2,94', 'MS exata');
+        // N1 = 3,0; N2 = 2,9 -> MS bruta = ((3,0*2)+(2,9*3))/5 = 2,94 -> 2,9
+        const ev = M.evaluateSubject({ n1Av1: '3,0', n1Av2: '3,0', n2Av1: '2,8', n2Av2: '3,0', af: '10' });
+        assertEqual(M.formatExactGrade(ev.msExact), '2,94', 'MS bruta');
         assertEqual(M.formatGrade(ev.ms), '2,9', 'MS arredondada');
         assertEqual(ev.statusCode, 'failed', 'statusCode');
         assertEqual(ev.needsAF, false, 'AF não deve ser aplicada');
@@ -153,17 +159,14 @@
         assertEqual(M.roundHalfUp1(7.02), 7.0, 'roundHalfUp1(7.02)');
       });
 
-      // 9. Cálculo intermediário de MS usa valores exatos de N1 e N2
-      test('MS utiliza valores exatos de N1 e N2 antes do arredondamento final', () => {
-        // N1 exata = (6,95 + 6,95)/2 = 6,95 (exibe 7,0); N2 exata = (6,90 + 6,90)/2 = 6,90
-        // Com exatos: MS = ((6,95*2)+(6,90*3))/5 = (13,90 + 20,70)/5 = 6,92 -> exibe 6,9 (AF)
-        // Se arredondasse N1 antes (7,0): ((7,0*2)+(6,9*3))/5 = 6,94 -> 6,9; vamos testar um caso diferenciador:
-        // N1 exata = 6,94 (exibe 6,9); N2 exata = 6,96 (exibe 7,0)
-        // Exato: ((6,94*2)+(6,96*3))/5 = (13,88 + 20,88)/5 = 34,76/5 = 6,952 -> arredonda para 7,0 (Aprovado!)
-        const ev = M.evaluateSubject({ n1Av1: '6,94', n1Av2: '6,94', n2Av1: '6,96', n2Av2: '6,96' });
-        assertEqual(M.formatGrade(ev.n1), '6,9', 'N1 exibida');
-        assertEqual(M.formatGrade(ev.n2), '7,0', 'N2 exibida');
-        assertEqual(M.formatExactGrade(ev.msExact), '6,952', 'MS exata com N1/N2 exatos');
+      // 9. Arredondamento em cascata (antigo cenário 4): N1(6,0/6,5)=6,3 e N2(7,2/7,5)=7,4 -> MS=6,96 -> 7,0
+      test('Cascata Q-Acadêmico: N1(6,0/6,5)=6,3 (ex. 6,25) e N2(7,2/7,5)=7,4 (ex. 7,35) -> MS=6,96 -> 7,0 (Aprovado)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '6,0', n1Av2: '6,5', n2Av1: '7,2', n2Av2: '7,5' });
+        assertEqual(M.formatExactGrade(ev.n1Exact), '6,25', 'N1 bruta');
+        assertEqual(M.formatGrade(ev.n1), '6,3', 'N1 arredondada');
+        assertEqual(M.formatExactGrade(ev.n2Exact), '7,35', 'N2 bruta');
+        assertEqual(M.formatGrade(ev.n2), '7,4', 'N2 arredondada');
+        assertEqual(M.formatExactGrade(ev.msExact), '6,96', 'MS bruta com N1/N2 arredondadas');
         assertEqual(M.formatGrade(ev.ms), '7,0', 'MS arredondada');
         assertEqual(ev.statusCode, 'approved', 'Aprovado diretamente');
       });
@@ -231,8 +234,8 @@
         assertEqual(restored.subjects[0].grades.n1Av1, '6,95', 'entrada com 2 casas preservada');
       });
 
-      // 15. Parcial 1 (caso real da tela): N1(5,6 / 7,0) e N2(5,0 / vazia)
-      test('Parcial (caso real): N1(5,6/7,0) e N2(5,0/vazia) -> msParcial=4,0 (exato 4,02), AF, falta N2 – AV2, msMaxima=7,0 (7,02), meta 7,0 = 9,8', () => {
+      // 15. Parcial 1 (caso real da tela em cascata): N1(5,6 / 7,0) e N2(5,0 / vazia)
+      test('Parcial (caso real cascata): N1(5,6/7,0) e N2(5,0/vazia) -> msParcial=4,0 (4,02), AF, falta N2 – AV2, msMaxima=7,0 (7,02), meta 7,0 = 9,7', () => {
         const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '5,0', n2Av2: '' });
         assertEqual(ev.statusCode, 'partial', 'statusCode');
         assertEqual(ev.dashboardBucket, 'pending', 'contadores oficiais mantêm como pendente/parcial');
@@ -244,7 +247,7 @@
         assertEqual(JSON.stringify(ev.partial.missingLabels), JSON.stringify(['N2 – AV2']), 'faltando N2 – AV2');
         assertEqual(M.formatGrade(ev.partial.msMaxima), '7,0', 'msMaxima');
         assertEqual(M.formatExactGrade(ev.partial.msMaximaExact), '7,02', 'msMaximaExact');
-        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,8', 'meta segura para 7,0');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,7', 'meta segura em cascata para 7,0');
       });
 
       // 16. Parcial 2 (aprovação direta já garantida): N1(10,0 / 10,0) e N2(10,0 / vazia)
@@ -268,8 +271,8 @@
         assertEqual(M.formatGrade(ev.partial.neededForDirect), '6,3', 'meta segura para 7,0');
       });
 
-      // 18. Parcial 4 (AF inevitável, mas evita reprovação direta): N1(5,0 / 5,0) e N2(0,0 / vazia)
-      test('Parcial (AF inevitável): N1(5,0/5,0) e N2(0,0/vazia) -> msParcial=2,0 (reprovado direto), msMaxima=5,0 (AF confirmada), meta 3,0 = 3,2', () => {
+      // 18. Parcial 4 (AF inevitável em cascata): N1(5,0 / 5,0) e N2(0,0 / vazia)
+      test('Parcial (AF inevitável cascata): N1(5,0/5,0) e N2(0,0/vazia) -> msParcial=2,0 (reprovado direto), msMaxima=5,0 (AF confirmada), meta 3,0 = 3,1', () => {
         const ev = M.evaluateSubject({ n1Av1: '5,0', n1Av2: '5,0', n2Av1: '0,0', n2Av2: '' });
         assertEqual(ev.statusCode, 'partial', 'statusCode');
         assertEqual(M.formatGrade(ev.partial.msParcial), '2,0', 'msParcial');
@@ -277,7 +280,7 @@
         assertEqual(M.formatGrade(ev.partial.msMaxima), '5,0', 'msMaxima');
         assertEqual(ev.partial.canPassDirect, false, 'não passa mais direto');
         assertEqual(ev.partial.canReachAF, true, 'ainda alcança AF');
-        assertEqual(M.formatGrade(ev.partial.neededForAF), '3,2', 'meta segura para 3,0');
+        assertEqual(M.formatGrade(ev.partial.neededForAF), '3,1', 'meta segura em cascata para 3,0');
       });
 
       // 19. Parcial 5 (reprovação direta inevitável): N1(0,0 / vazia) e N2(0,0 / 0,0)
@@ -327,15 +330,15 @@
         assertEqual(M.formatGrade(ev.stageTargets.n1.maxEtapa), '6,5', 'maxEtapa');
       });
 
-      // 24. Meta de etapa 4: N1 (5,6 / 7,0) + N2 (5,0 / vazia) -> N2 = 8,9 (exato 9,0), coexistindo com MS = 9,8
-      test('Meta da etapa N2 (5,0 / vazia) com N1 fechada (5,6 / 7,0): N2 = 8,9 (exato 9,0) coexistindo com MS = 9,8', () => {
+      // 24. Meta de etapa 4: N1 (5,6 / 7,0) + N2 (5,0 / vazia) -> N2 = 8,9 (exato 9,0), coexistindo com MS = 9,7
+      test('Meta da etapa N2 (5,0 / vazia) com N1 fechada (5,6 / 7,0): N2 = 8,9 (exato 9,0) coexistindo com MS = 9,7', () => {
         const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '5,0', n2Av2: '' });
         assertEqual(ev.stageTargets.n1, null, 'N1 fechada não exibe meta');
         assertEqual(ev.stageTargets.n2.missingLabel, 'N2 – AV2', 'missingLabel N2');
         assertEqual(ev.stageTargets.n2.possible, true, 'atingível');
         assertEqual(M.formatGrade(ev.stageTargets.n2.metaArred), '8,9', 'metaArred N2');
         assertEqual(M.formatGrade(ev.stageTargets.n2.metaExata), '9,0', 'metaExata N2');
-        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,8', 'meta geral MS coexistente');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,7', 'meta geral MS coexistente');
       });
 
       // 25. Meta de etapa 5 (ordem invertida): N1 (vazia / 5,6) -> 8,3 em N1 – AV1
@@ -346,6 +349,26 @@
         assertEqual(ev.stageTargets.n1.possible, true, 'atingível');
         assertEqual(M.formatGrade(ev.stageTargets.n1.metaArred), '8,3', 'metaArred');
         assertEqual(M.formatGrade(ev.stageTargets.n1.metaExata), '8,4', 'metaExata');
+      });
+
+      // 26. Caso real Q-Acadêmico (Cálculo I): N1(4,0/4,9)=4,5 | N2(6,5/7,0)=6,8 | MS=5,9 (5,88) | AF nec.=4,1 | AF=0 -> MF=3,0
+      test('Boletim real Q-Acadêmico (Cálculo I): N1(4,0/4,9)=4,5, N2(6,5/7,0)=6,8, MS=5,9 (5,88), AF nec.=4,1 e AF=0 -> MF=3,0 (2,95)', () => {
+        const evSemAF = M.evaluateSubject({ n1Av1: '4,0', n1Av2: '4,9', n2Av1: '6,5', n2Av2: '7,0', af: '' });
+        assertEqual(M.formatExactGrade(evSemAF.n1Exact), '4,45', 'N1 bruta');
+        assertEqual(M.formatGrade(evSemAF.n1), '4,5', 'N1 arredondada');
+        assertEqual(M.formatExactGrade(evSemAF.n2Exact), '6,75', 'N2 bruta');
+        assertEqual(M.formatGrade(evSemAF.n2), '6,8', 'N2 arredondada');
+        assertEqual(M.formatExactGrade(evSemAF.msExact), '5,88', 'MS bruta');
+        assertEqual(M.formatGrade(evSemAF.ms), '5,9', 'MS arredondada');
+        assertEqual(evSemAF.statusCode, 'final_exam', 'Avaliação Final');
+        assertEqual(M.formatGrade(evSemAF.requiredAF.clamped), '4,1', 'AF necessária conservadora');
+        assertEqual(evSemAF.formulaText, '((4,5 × 2) + (6,8 × 3)) ÷ 5 = 5,88 → 5,9', 'fórmula exibida');
+        assertEqual(evSemAF.mf, null, 'MF permanece null sem nota de AF');
+
+        const evComAF0 = M.evaluateSubject({ n1Av1: '4,0', n1Av2: '4,9', n2Av1: '6,5', n2Av2: '7,0', af: '0,0' });
+        assertEqual(M.formatExactGrade(evComAF0.mfExact), '2,95', 'MF bruta com AF 0,0');
+        assertEqual(M.formatGrade(evComAF0.mf), '3,0', 'MF arredondada com AF 0,0');
+        assertEqual(evComAF0.finalStatusCode, 'failed_af', 'Reprovado na AF');
       });
 
       const passed = results.filter((r) => r.pass).length;
