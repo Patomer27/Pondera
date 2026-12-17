@@ -216,8 +216,11 @@
         <div class="hero-top">
           <div>
             <div class="hero-label">Média Semestral (MS)</div>
-            <div class="hero-score hero-score--${ev.statusCode}" id="out-ms-score">
-              ${ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel}
+            <div class="hero-score-row">
+              <div class="hero-score hero-score--${ev.statusCode}" id="out-ms-score">
+                ${ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel}
+              </div>
+              <span class="exact-note exact-note--hero" id="out-ms-exact" hidden></span>
             </div>
             <div class="hero-subline" id="out-ms-subline"></div>
           </div>
@@ -251,6 +254,7 @@
           <div class="stage-avg-chip">
             <span class="stage-avg-label">Média N1</span>
             <span class="stage-avg-value" id="out-n1-avg">${formatGrade(ev.n1)}</span>
+            <span class="exact-note exact-note--stage" id="out-n1-exact" hidden></span>
           </div>
         </div>
 
@@ -303,6 +307,7 @@
           <div class="stage-avg-chip">
             <span class="stage-avg-label">Média N2</span>
             <span class="stage-avg-value" id="out-n2-avg">${formatGrade(ev.n2)}</span>
+            <span class="exact-note exact-note--stage" id="out-n2-exact" hidden></span>
           </div>
         </div>
 
@@ -385,7 +390,10 @@
             <span class="field-label">Média Final (MF)</span>
             <div class="mf-result-box">
               <span class="mf-result-label">(MS + AF) ÷ 2</span>
-              <span class="mf-result-value" id="out-mf-value">—</span>
+              <span class="mf-result-values">
+                <span class="mf-result-value" id="out-mf-value">—</span>
+                <span class="exact-note" id="out-mf-exact" hidden></span>
+              </span>
             </div>
             <div class="field-error" aria-hidden="true"></div>
           </div>
@@ -458,7 +466,7 @@
    */
   function updateSubjectDetailOutputs(subject) {
     const { escapeHtml } = Pondera.Components;
-    const { evaluateSubject, formatGrade } = Pondera.Math;
+    const { evaluateSubject, formatGrade, formatExactGrade, differsFromRounded } = Pondera.Math;
     const icons = Pondera.Icons;
 
     const ev = evaluateSubject(subject.grades);
@@ -476,14 +484,29 @@
       }
     }
 
-    // 2. Médias das etapas
+    // 2. Médias das etapas (com transparência discreta quando valor exato difere)
     const n1El = document.getElementById('out-n1-avg');
     const n2El = document.getElementById('out-n2-avg');
+    const n1ExactEl = document.getElementById('out-n1-exact');
+    const n2ExactEl = document.getElementById('out-n2-exact');
+
     if (n1El) n1El.textContent = formatGrade(ev.n1);
     if (n2El) n2El.textContent = formatGrade(ev.n2);
 
+    if (n1ExactEl) {
+      const showN1Exact = ev.n1Exact !== null && differsFromRounded(ev.n1Exact, ev.n1);
+      n1ExactEl.hidden = !showN1Exact;
+      n1ExactEl.textContent = showN1Exact ? `(Exato: ${formatExactGrade(ev.n1Exact)})` : '';
+    }
+    if (n2ExactEl) {
+      const showN2Exact = ev.n2Exact !== null && differsFromRounded(ev.n2Exact, ev.n2);
+      n2ExactEl.hidden = !showN2Exact;
+      n2ExactEl.textContent = showN2Exact ? `(Exato: ${formatExactGrade(ev.n2Exact)})` : '';
+    }
+
     // 3. Hero MS & Badge
     const msScoreEl = document.getElementById('out-ms-score');
+    const msExactEl = document.getElementById('out-ms-exact');
     const msSublineEl = document.getElementById('out-ms-subline');
     const statusBadgeEl = document.getElementById('out-status-badge');
 
@@ -492,17 +515,23 @@
       msScoreEl.className = `hero-score hero-score--${ev.statusCode}`;
     }
 
+    if (msExactEl) {
+      const showMsExact = ev.msExact !== null && ev.ms !== null && differsFromRounded(ev.msExact, ev.ms);
+      msExactEl.hidden = !showMsExact;
+      msExactEl.textContent = showMsExact ? `Exato: ${formatExactGrade(ev.msExact)}` : '';
+    }
+
     if (msSublineEl) {
       if (ev.statusCode === 'approved') {
-        msSublineEl.textContent = 'Média igual ou superior a 7,00 — aprovação direta.';
+        msSublineEl.textContent = 'Média arredondada igual ou superior a 7,0 — aprovação direta.';
       } else if (ev.statusCode === 'final_exam') {
-        msSublineEl.textContent = 'Média entre 3,00 e 6,99 — Avaliação Final necessária.';
+        msSublineEl.textContent = 'Média arredondada entre 3,0 e 6,9 — Avaliação Final necessária.';
       } else if (ev.statusCode === 'failed') {
-        msSublineEl.textContent = 'Média inferior a 3,00 — reprovação direta.';
+        msSublineEl.textContent = 'Média arredondada inferior a 3,0 — reprovação direta.';
       } else if (ev.statusCode === 'partial') {
         msSublineEl.textContent = `${ev.filledCount} de 4 avaliações preenchidas (cálculo parcial).`;
       } else if (ev.statusCode === 'invalid') {
-        msSublineEl.textContent = 'Há notas fora do intervalo permitido (0 a 10).';
+        msSublineEl.textContent = 'Revise os campos com notas inválidas (0 a 10).';
       } else {
         msSublineEl.textContent = '0 de 4 avaliações preenchidas.';
       }
@@ -558,7 +587,7 @@
         guidanceSlot.innerHTML = `
           <div class="guidance-box guidance-box--error">
             ${icons.alert}
-            <span>Média Semestral abaixo de 3,00. Não há elegibilidade para Avaliação Final nesta disciplina.</span>
+            <span>Média Semestral abaixo de 3,0. Não há elegibilidade para Avaliação Final nesta disciplina.</span>
           </div>
         `;
       } else {
@@ -576,6 +605,7 @@
         const reqFormula = document.getElementById('out-af-req-formula');
         const reqVal = document.getElementById('out-af-req-value');
         const mfVal = document.getElementById('out-mf-value');
+        const mfExactEl = document.getElementById('out-mf-exact');
         const mfFormula = document.getElementById('out-mf-formula');
         const afBadge = document.getElementById('out-af-final-badge');
 
@@ -585,7 +615,7 @@
             : 'Aprovação matematicamente impossível';
         }
         if (reqFormula) {
-          reqFormula.textContent = `10,00 − ${formatGrade(ev.ms)} = ${formatGrade(ev.requiredAF.raw)}`;
+          reqFormula.textContent = `Critério conservador: 10,0 − ${formatGrade(ev.ms)} = ${formatGrade(ev.requiredAF.raw)}`;
         }
         if (reqVal) {
           reqVal.textContent = ev.requiredAF.possible
@@ -601,6 +631,12 @@
               : ev.finalStatusCode === 'failed_af'
               ? 'var(--status-failed)'
               : 'var(--text-primary)';
+        }
+
+        if (mfExactEl) {
+          const showMfExact = ev.mfExact !== null && ev.mf !== null && differsFromRounded(ev.mfExact, ev.mf);
+          mfExactEl.hidden = !showMfExact;
+          mfExactEl.textContent = showMfExact ? `Exato: ${formatExactGrade(ev.mfExact)}` : '';
         }
 
         if (mfFormula) {
@@ -630,7 +666,14 @@
     const resMf = document.getElementById('out-res-mf');
     const formulaEl = document.getElementById('out-formula-text');
 
-    if (resMs) resMs.textContent = ev.ms !== null ? formatGrade(ev.ms) : 'Pendente';
+    if (resMs) {
+      if (ev.ms !== null) {
+        const exactSuffix = differsFromRounded(ev.msExact, ev.ms) ? ` (exato: ${formatExactGrade(ev.msExact)})` : '';
+        resMs.textContent = `${formatGrade(ev.ms)}${exactSuffix}`;
+      } else {
+        resMs.textContent = 'Pendente';
+      }
+    }
     if (resStatus) resStatus.textContent = ev.statusLabel;
     if (formulaEl) formulaEl.textContent = ev.formulaText;
 
@@ -638,7 +681,8 @@
       const showMf = ev.needsAF && ev.mf !== null;
       rowResMf.hidden = !showMf;
       if (showMf) {
-        resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel})`;
+        const mfExactSuffix = differsFromRounded(ev.mfExact, ev.mf) ? ` • exato: ${formatExactGrade(ev.mfExact)}` : '';
+        resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel}${mfExactSuffix})`;
       }
     }
   }

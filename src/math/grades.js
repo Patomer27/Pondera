@@ -2,18 +2,21 @@
  * Pondera — Motor Matemático de Cálculo de Médias Acadêmicas
  * Lógica 100% pura e desacoplada da interface.
  *
- * Regras oficiais:
+ * Regras oficiais (padrão IFCE / Q-Acadêmico):
  * - N1 = (AV1 + AV2) / 2 (peso 2)
  * - N2 = (AV1 + AV2) / 2 (peso 3)
- * - MS = ((N1 * 2) + (N2 * 3)) / 5
- * - Critérios:
+ * - MS = ((N1_exata * 2) + (N2_exata * 3)) / 5 -> arredondada para 1 casa decimal (half-up)
+ * - Arredondamento half-up para 1 casa decimal:
+ *     centésimas >= 5 arredonda para cima; centésimas < 5 mantém a primeira casa decimal
+ *     (ex.: 6,95 -> 7,0 | 6,94 -> 6,9 | 7,02 -> 7,0 | 3,55 -> 3,6 | 7,05 -> 7,1)
+ * - Critérios (avaliados sobre os valores arredondados):
  *     MS >= 7,0       -> Aprovado diretamente
  *     3,0 <= MS < 7,0 -> Avaliação Final (AF)
  *     MS < 3,0        -> Reprovado diretamente
  * - Avaliação Final:
- *     AF necessária = 10 - MS (limitada a 0..10; indica se impossível)
- *     MF = (MS + AF) / 2
- *     Aprovado na AF se MF >= 5,0
+ *     AF necessária = 10 - MS_arredondada (conservadora, limitada a 0..10)
+ *     MF = (MS_arredondada + AF) / 2 -> arredondada para 1 casa decimal (half-up)
+ *     Aprovado na AF se MF_arredondada >= 5,0
  */
 (function (global) {
   'use strict';
@@ -31,7 +34,7 @@
 
   /**
    * Normaliza imprecisões binárias de ponto flutuante (ex: 7.0200000000000005 -> 7.02)
-   * preservando precisão suficiente para comparações exatas.
+   * preservando precisão suficiente para cálculos intermediários exatos.
    */
   function normalizeFloat(value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -39,27 +42,73 @@
   }
 
   /**
-   * Arredonda para duas casas decimais (exibição padrão).
+   * Função centralizada de arredondamento acadêmico padrão (half-up) para 1 casa decimal
+   * no padrão IFCE / Q-Acadêmico, segura contra imprecisão binária de ponto flutuante
+   * (ex.: 3.55 -> 3.6, 7.05 -> 7.1, 6.95 -> 7.0, 6.94 -> 6.9, 7.02 -> 7.0).
    */
-  function round2(value) {
+  function roundHalfUp1(value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-    return Math.round((normalizeFloat(value) + Number.EPSILON) * 100) / 100;
+    if (value < 0) {
+      return -(Math.floor(Math.abs(value) * 10 + 0.5 + 1e-9) / 10);
+    }
+    return Math.floor(value * 10 + 0.5 + 1e-9) / 10;
   }
 
   /**
-   * Formata número no padrão brasileiro com vírgula decimal e 2 casas (ex: 7.02 -> "7,02").
+   * Arredonda para duas casas decimais (utilitário auxiliar para exibição exata).
    */
-  function formatGrade(value, decimals = 2) {
+  function round2(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    if (value < 0) {
+      return -(Math.floor(Math.abs(value) * 100 + 0.5 + 1e-9) / 100);
+    }
+    return Math.floor(value * 100 + 0.5 + 1e-9) / 100;
+  }
+
+  /**
+   * Indica se o valor exato difere do valor arredondado para 1 casa decimal.
+   */
+  function differsFromRounded(exact, rounded) {
+    if (typeof exact !== 'number' || typeof rounded !== 'number') return false;
+    if (!Number.isFinite(exact) || !Number.isFinite(rounded)) return false;
+    return Math.abs(normalizeFloat(exact) - rounded) > 1e-6;
+  }
+
+  /**
+   * Formata número no padrão brasileiro com vírgula decimal.
+   * Padrão: 1 casa decimal com arredondamento half-up (ex.: 6.95 -> "7,0", 7.02 -> "7,0").
+   */
+  function formatGrade(value, decimals = 1) {
     if (value === null || value === undefined || !Number.isFinite(value)) {
       return '—';
+    }
+    if (decimals === 1) {
+      return roundHalfUp1(value).toFixed(1).replace('.', ',');
     }
     const normalized = normalizeFloat(value);
     return normalized.toFixed(decimals).replace('.', ',');
   }
 
   /**
-   * Formata número para exibição dentro de campo de entrada (preserva até 2 casas sem zeros excessivos
-   * quando conveniente, ou aceita string crua durante digitação).
+   * Formata o valor exato (antes do arredondamento para 1 casa) para transparência discreta.
+   * Mostra 2 casas decimais por padrão (ex.: 6,95; 7,02) ou até 3 casas se houver milésimos relevantes.
+   */
+  function formatExactGrade(value) {
+    if (value === null || value === undefined || !Number.isFinite(value)) {
+      return '—';
+    }
+    const normalized = normalizeFloat(value);
+    if (Math.abs(normalized * 100 - Math.round(normalized * 100)) < 1e-6) {
+      return normalized.toFixed(2).replace('.', ',');
+    }
+    return normalized
+      .toFixed(3)
+      .replace(/0+$/, '')
+      .replace('.', ',');
+  }
+
+  /**
+   * Formata número para exibição dentro de campo de entrada sem arredondar o que o usuário digitou.
    */
   function formatInputValue(value) {
     if (value === null || value === undefined || value === '') return '';
@@ -70,7 +119,8 @@
   }
 
   /**
-   * Faz o parse e validação de uma entrada de nota (aceita vírgula ou ponto).
+   * Faz o parse e validação de uma entrada de nota (0 a 10, até 2 casas decimais, vírgula ou ponto).
+   * Não arredonda o valor informado pelo usuário.
    * Retorna:
    * - { state: 'empty', value: null, error: null }
    * - { state: 'valid', value: number, error: null }
@@ -102,6 +152,11 @@
       return { state: 'invalid', value: null, error: 'Digite apenas números (ex.: 7,5).' };
     }
 
+    const decimalPart = normalizedStr.split('.')[1];
+    if (decimalPart && decimalPart.length > 2) {
+      return { state: 'invalid', value: null, error: 'Use no máximo 2 casas decimais (ex.: 6,95).' };
+    }
+
     const num = Number(normalizedStr);
     if (!Number.isFinite(num)) {
       return { state: 'invalid', value: null, error: 'Valor numérico inválido.' };
@@ -119,7 +174,7 @@
   }
 
   /**
-   * Calcula a média de uma etapa (N1 ou N2): (AV1 + AV2) / 2.
+   * Calcula a média exata de uma etapa (N1 ou N2): (AV1 + AV2) / 2.
    * Só retorna número se ambas as avaliações forem válidas.
    */
   function calculateStageAverage(av1, av2) {
@@ -128,7 +183,8 @@
   }
 
   /**
-   * Calcula a Média Semestral (MS): ((N1 * 2) + (N2 * 3)) / 5.
+   * Calcula a Média Semestral (MS) exata usando os valores exatos de N1 e N2:
+   * MS = ((N1 * 2) + (N2 * 3)) / 5.
    */
   function calculateSemesterAverage(n1, n2) {
     if (n1 === null || n2 === null) return null;
@@ -136,14 +192,15 @@
   }
 
   /**
-   * Calcula a nota mínima necessária na Avaliação Final: AF necessária = 10 - MS.
+   * Calcula a nota mínima necessária na Avaliação Final (exibição conservadora):
+   * AF necessária = 10 - MS_arredondada.
    * Limita ao intervalo válido [0, 10] e sinaliza se aprovação é matematicamente possível.
    */
-  function calculateRequiredAF(ms) {
-    if (ms === null || !Number.isFinite(ms)) return null;
-    const rawRequired = normalizeFloat((FINAL_APPROVAL_THRESHOLD * 2) - ms); // 10 - MS
+  function calculateRequiredAF(msRounded) {
+    if (msRounded === null || !Number.isFinite(msRounded)) return null;
+    const rawRequired = normalizeFloat((FINAL_APPROVAL_THRESHOLD * 2) - msRounded); // 10 - MS_arredondada
     const possible = rawRequired <= MAX_GRADE;
-    const clamped = normalizeFloat(Math.max(MIN_GRADE, Math.min(MAX_GRADE, rawRequired)));
+    const clamped = roundHalfUp1(Math.max(MIN_GRADE, Math.min(MAX_GRADE, rawRequired)));
     return {
       raw: rawRequired,
       clamped,
@@ -152,18 +209,18 @@
   }
 
   /**
-   * Calcula a Média Final (MF) após Avaliação Final: (MS + AF) / 2.
+   * Calcula a Média Final (MF) exata após Avaliação Final: (MS_arredondada + AF) / 2.
    */
-  function calculateFinalAverage(ms, af) {
-    if (ms === null || af === null) return null;
-    return normalizeFloat((ms + af) / 2);
+  function calculateFinalAverage(msRounded, af) {
+    if (msRounded === null || af === null) return null;
+    return normalizeFloat((msRounded + af) / 2);
   }
 
   /**
    * Calcula quanto falta para atingir a média necessária (7,0 para aprovação direta
    * ou 3,0 para alcançar a AF) enquanto ainda faltam notas.
    */
-  function calculateMissingGuidance(grades, n1, n2) {
+  function calculateMissingGuidance(grades, n1Exact, n2Exact) {
     const { n1Av1, n1Av2, n2Av1, n2Av2 } = grades;
     const filledCount = [n1Av1, n1Av2, n2Av1, n2Av2].filter((v) => v !== null).length;
 
@@ -197,12 +254,12 @@
       (n2Av1 === null ? 1.5 : 0) +
       (n2Av2 === null ? 1.5 : 0);
 
-    const maxPossibleMS = normalizeFloat((weightedCurrent + remainingWeight * MAX_GRADE) / WEIGHT_TOTAL);
-    const minGuaranteedMS = normalizeFloat(weightedCurrent / WEIGHT_TOTAL);
+    const maxPossibleMS = roundHalfUp1((weightedCurrent + remainingWeight * MAX_GRADE) / WEIGHT_TOTAL);
+    const minGuaranteedMS = roundHalfUp1(weightedCurrent / WEIGHT_TOTAL);
 
     // Caso especial: N1 completa e N2 totalmente vazia -> calcula N2 mínima
-    if (n1 !== null && n2Av1 === null && n2Av2 === null) {
-      const neededN2Direct = normalizeFloat((35 - (n1 * WEIGHT_N1)) / WEIGHT_N2);
+    if (n1Exact !== null && n2Av1 === null && n2Av2 === null) {
+      const neededN2Direct = normalizeFloat((35 - (n1Exact * WEIGHT_N1)) / WEIGHT_N2);
       if (neededN2Direct <= 0) {
         return {
           type: 'secured',
@@ -215,25 +272,25 @@
       if (neededN2Direct <= MAX_GRADE) {
         return {
           type: 'needed',
-          message: `Você precisa de média ${formatGrade(neededN2Direct)} na N2 para aprovação direta (MS 7,00).`,
+          message: `Você precisa de média ${formatGrade(neededN2Direct)} na N2 para aprovação direta (MS 7,0).`,
           targetLabel: 'Média mínima na N2',
-          neededValue: neededN2Direct,
+          neededValue: roundHalfUp1(neededN2Direct),
           achievableDirect: true
         };
       }
-      const neededN2AF = normalizeFloat(Math.max(0, (15 - (n1 * WEIGHT_N1)) / WEIGHT_N2));
+      const neededN2AF = normalizeFloat(Math.max(0, (15 - (n1Exact * WEIGHT_N1)) / WEIGHT_N2));
       return {
         type: 'impossible_direct',
-        message: `Não é mais possível atingir 7,00 direto (máx. possível: ${formatGrade(maxPossibleMS)}). Você precisa de ${formatGrade(neededN2AF)} na N2 para ir à Avaliação Final.`,
+        message: `Não é mais possível atingir 7,0 direto (máx. possível: ${formatGrade(maxPossibleMS)}). Você precisa de ${formatGrade(neededN2AF)} na N2 para ir à Avaliação Final.`,
         targetLabel: 'Média mínima na N2 (para AF)',
-        neededValue: neededN2AF,
+        neededValue: roundHalfUp1(neededN2AF),
         achievableDirect: false
       };
     }
 
     // Caso especial: N2 completa e N1 totalmente vazia -> calcula N1 mínima
-    if (n2 !== null && n1Av1 === null && n1Av2 === null) {
-      const neededN1Direct = normalizeFloat((35 - (n2 * WEIGHT_N2)) / WEIGHT_N1);
+    if (n2Exact !== null && n1Av1 === null && n1Av2 === null) {
+      const neededN1Direct = normalizeFloat((35 - (n2Exact * WEIGHT_N2)) / WEIGHT_N1);
       if (neededN1Direct <= 0) {
         return {
           type: 'secured',
@@ -246,18 +303,18 @@
       if (neededN1Direct <= MAX_GRADE) {
         return {
           type: 'needed',
-          message: `Você precisa de média ${formatGrade(neededN1Direct)} na N1 para aprovação direta (MS 7,00).`,
+          message: `Você precisa de média ${formatGrade(neededN1Direct)} na N1 para aprovação direta (MS 7,0).`,
           targetLabel: 'Média mínima na N1',
-          neededValue: neededN1Direct,
+          neededValue: roundHalfUp1(neededN1Direct),
           achievableDirect: true
         };
       }
-      const neededN1AF = normalizeFloat(Math.max(0, (15 - (n2 * WEIGHT_N2)) / WEIGHT_N1));
+      const neededN1AF = normalizeFloat(Math.max(0, (15 - (n2Exact * WEIGHT_N2)) / WEIGHT_N1));
       return {
         type: 'impossible_direct',
-        message: `Não é mais possível atingir 7,00 direto (máx. possível: ${formatGrade(maxPossibleMS)}). Você precisa de ${formatGrade(neededN1AF)} na N1 para ir à Avaliação Final.`,
+        message: `Não é mais possível atingir 7,0 direto (máx. possível: ${formatGrade(maxPossibleMS)}). Você precisa de ${formatGrade(neededN1AF)} na N1 para ir à Avaliação Final.`,
         targetLabel: 'Média mínima na N1 (para AF)',
-        neededValue: neededN1AF,
+        neededValue: roundHalfUp1(neededN1AF),
         achievableDirect: false
       };
     }
@@ -274,7 +331,7 @@
       if (neededDirect <= 0) {
         return {
           type: 'secured',
-          message: `Aprovação direta já garantida! Mesmo com 0,00 na ${missingName}, sua MS mínima será ${formatGrade(minGuaranteedMS)}.`,
+          message: `Aprovação direta já garantida! Mesmo com 0,0 na ${missingName}, sua MS mínima será ${formatGrade(minGuaranteedMS)}.`,
           targetLabel: `Nota necessária na ${missingName}`,
           neededValue: 0,
           achievableDirect: true
@@ -283,9 +340,9 @@
       if (neededDirect <= MAX_GRADE) {
         return {
           type: 'needed',
-          message: `Você precisa tirar ${formatGrade(neededDirect)} na ${missingName} para aprovação direta (MS 7,00).`,
+          message: `Você precisa tirar ${formatGrade(neededDirect)} na ${missingName} para aprovação direta (MS 7,0).`,
           targetLabel: `Nota mínima na ${missingName}`,
-          neededValue: neededDirect,
+          neededValue: roundHalfUp1(neededDirect),
           achievableDirect: true
         };
       }
@@ -295,13 +352,13 @@
           type: 'impossible_direct',
           message: `Aprovação direta não é mais possível (MS máx.: ${formatGrade(maxPossibleMS)}). Tire pelo menos ${formatGrade(neededAF)} na ${missingName} para ir à AF.`,
           targetLabel: `Nota mínima na ${missingName} (AF)`,
-          neededValue: neededAF,
+          neededValue: roundHalfUp1(neededAF),
           achievableDirect: false
         };
       }
       return {
         type: 'impossible_all',
-        message: `Mesmo tirando 10,00 na ${missingName}, a MS máxima será ${formatGrade(maxPossibleMS)} (abaixo de 3,00).`,
+        message: `Mesmo tirando 10,0 na ${missingName}, a MS máxima será ${formatGrade(maxPossibleMS)} (abaixo de 3,0).`,
         targetLabel: 'MS máxima possível',
         neededValue: maxPossibleMS,
         achievableDirect: false
@@ -314,9 +371,9 @@
       const safeNeeded = Math.max(0, avgNeededDirect);
       return {
         type: 'needed',
-        message: `Faltam ${4 - filledCount} avaliações. Média necessária de ${formatGrade(safeNeeded)} nas restantes para atingir 7,00.`,
+        message: `Faltam ${4 - filledCount} avaliações. Média necessária de ${formatGrade(safeNeeded)} nas restantes para atingir 7,0.`,
         targetLabel: 'Média necessária nas restantes',
-        neededValue: safeNeeded,
+        neededValue: roundHalfUp1(safeNeeded),
         achievableDirect: true
       };
     }
@@ -327,7 +384,7 @@
         type: 'impossible_direct',
         message: `Aprovação direta não alcançável (MS máx.: ${formatGrade(maxPossibleMS)}). Precisa de média ${formatGrade(avgNeededAF)} nas restantes para ir à AF.`,
         targetLabel: 'Média nas restantes (para AF)',
-        neededValue: avgNeededAF,
+        neededValue: roundHalfUp1(avgNeededAF),
         achievableDirect: false
       };
     }
@@ -343,7 +400,9 @@
 
   /**
    * Avalia completamente uma disciplina a partir de suas notas brutas (strings ou números ou null).
-   * Não trata campos vazios como zero!
+   * - Não trata campos vazios como zero.
+   * - Calcula MS com valores exatos de N1 e N2 e aplica arredondamento half-up (1 casa decimal).
+   * - Determina a situação acadêmica usando os valores já arredondados (MS e MF).
    */
   function evaluateSubject(rawGrades = {}) {
     const parsed = {
@@ -373,19 +432,25 @@
 
     const filledCount = [values.n1Av1, values.n1Av2, values.n2Av1, values.n2Av2].filter((v) => v !== null).length;
 
-    const n1 = calculateStageAverage(values.n1Av1, values.n1Av2);
-    const n2 = calculateStageAverage(values.n2Av1, values.n2Av2);
-    const ms = hasCoreErrors ? null : calculateSemesterAverage(n1, n2);
+    // Médias exatas e arredondadas (1 casa decimal half-up)
+    const n1Exact = calculateStageAverage(values.n1Av1, values.n1Av2);
+    const n2Exact = calculateStageAverage(values.n2Av1, values.n2Av2);
+    const n1 = roundHalfUp1(n1Exact);
+    const n2 = roundHalfUp1(n2Exact);
 
-    // Determinação da situação acadêmica semestral
+    const msExact = hasCoreErrors ? null : calculateSemesterAverage(n1Exact, n2Exact);
+    const ms = roundHalfUp1(msExact);
+
+    // Determinação da situação acadêmica semestral usando MS arredondada
     let statusCode = 'pending'; // 'pending' | 'partial' | 'invalid' | 'approved' | 'final_exam' | 'failed'
     let statusLabel = 'Pendente';
     let statusShortLabel = 'Pendente';
     let dashboardBucket = 'pending'; // 'approved' | 'final_exam' | 'failed' | 'pending'
 
-    // Campos da Avaliação Final (só populados quando 3,0 <= MS < 7,0)
+    // Campos da Avaliação Final (só populados quando 3,0 <= MS_arredondada < 7,0)
     let needsAF = false;
     let requiredAF = null;
+    let mfExact = null;
     let mf = null;
     let finalStatusCode = null; // 'waiting' | 'approved_af' | 'failed_af' | 'invalid_af'
     let finalStatusLabel = null;
@@ -422,7 +487,8 @@
         finalStatusCode = 'invalid_af';
         finalStatusLabel = 'Nota da AF inválida';
       } else if (values.af !== null) {
-        mf = calculateFinalAverage(ms, values.af);
+        mfExact = calculateFinalAverage(ms, values.af);
+        mf = roundHalfUp1(mfExact);
         if (mf >= FINAL_APPROVAL_THRESHOLD) {
           finalStatusCode = 'approved_af';
           finalStatusLabel = 'Aprovado na AF';
@@ -451,18 +517,29 @@
           neededValue: null,
           achievableDirect: false
         }
-      : calculateMissingGuidance(values, n1, n2);
+      : calculateMissingGuidance(values, n1Exact, n2Exact);
 
-    // Fórmula preenchida para transparência do cálculo
-    const formulaText =
-      n1 !== null && n2 !== null && ms !== null
-        ? `((${formatGrade(n1)} × 2) + (${formatGrade(n2)} × 3)) ÷ 5 = ${formatGrade(ms)}`
-        : 'MS = ((N1 × 2) + (N2 × 3)) ÷ 5';
+    // Fórmula preenchida para transparência do cálculo (exibe exato -> arredondado quando diferem)
+    let formulaText = 'MS = ((N1 × 2) + (N2 × 3)) ÷ 5';
+    if (n1Exact !== null && n2Exact !== null && msExact !== null && ms !== null) {
+      const n1Display = differsFromRounded(n1Exact, n1) ? formatExactGrade(n1Exact) : formatGrade(n1);
+      const n2Display = differsFromRounded(n2Exact, n2) ? formatExactGrade(n2Exact) : formatGrade(n2);
+      const msResult = differsFromRounded(msExact, ms)
+        ? `${formatExactGrade(msExact)} → ${formatGrade(ms)}`
+        : formatGrade(ms);
+      formulaText = `((${n1Display} × 2) + (${n2Display} × 3)) ÷ 5 = ${msResult}`;
+    }
 
-    const finalFormulaText =
-      needsAF && ms !== null && mf !== null && values.af !== null
-        ? `(${formatGrade(ms)} + ${formatGrade(values.af)}) ÷ 2 = ${formatGrade(mf)}`
-        : 'MF = (MS + AF) ÷ 2';
+    let finalFormulaText = 'MF = (MS + AF) ÷ 2';
+    if (needsAF && ms !== null && mfExact !== null && mf !== null && values.af !== null) {
+      const afDisplay = differsFromRounded(values.af, roundHalfUp1(values.af))
+        ? formatExactGrade(values.af)
+        : formatGrade(values.af);
+      const mfResult = differsFromRounded(mfExact, mf)
+        ? `${formatExactGrade(mfExact)} → ${formatGrade(mf)}`
+        : formatGrade(mf);
+      finalFormulaText = `(${formatGrade(ms)} + ${afDisplay}) ÷ 2 = ${mfResult}`;
+    }
 
     return {
       values,
@@ -470,6 +547,10 @@
       hasCoreErrors,
       filledCount,
       totalEvaluations: 4,
+      n1Exact,
+      n2Exact,
+      msExact,
+      mfExact,
       n1,
       n2,
       ms,
@@ -521,8 +602,11 @@
     MIN_GRADE,
     MAX_GRADE,
     normalizeFloat,
+    roundHalfUp1,
     round2,
+    differsFromRounded,
     formatGrade,
+    formatExactGrade,
     formatInputValue,
     parseGrade,
     calculateStageAverage,

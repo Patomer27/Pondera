@@ -944,6 +944,31 @@ button {
   color: var(--text-primary);
 }
 
+.exact-note {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.exact-note--hero {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: baseline;
+  font-size: 0.78rem;
+}
+
+.exact-note--stage {
+  margin-left: 3px;
+  font-size: 0.68rem;
+}
+
+.hero-score-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
 /* Average Hero Card */
 .hero-top {
   display: flex;
@@ -1272,6 +1297,12 @@ button {
 .mf-result-value {
   font-size: 1.12rem;
   font-weight: 750;
+}
+
+.mf-result-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .af-final-status-row {

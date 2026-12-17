@@ -178,18 +178,25 @@
             <div class="formula-item-title">Média Semestral (MS)</div>
             <div class="formula-item-code">MS = ((N1 × 2) + (N2 × 3)) ÷ 5</div>
             <ul class="criteria-list">
-              <li><strong>MS ≥ 7,00:</strong> Aprovado diretamente.</li>
-              <li><strong>3,00 ≤ MS &lt; 7,00:</strong> Avaliação Final (AF).</li>
-              <li><strong>MS &lt; 3,00:</strong> Reprovado diretamente.</li>
+              <li><strong>MS ≥ 7,0:</strong> Aprovado diretamente.</li>
+              <li><strong>3,0 ≤ MS &lt; 7,0:</strong> Avaliação Final (AF).</li>
+              <li><strong>MS &lt; 3,0:</strong> Reprovado diretamente.</li>
             </ul>
           </div>
 
           <div class="formula-item">
             <div class="formula-item-title">Avaliação Final (AF) e Média Final (MF)</div>
-            <div class="formula-item-code">AF necessária = 10 − MS</div>
+            <div class="formula-item-code">AF necessária = 10,0 − MS</div>
             <div class="formula-item-code" style="margin-top: 4px;">MF = (MS + AF) ÷ 2</div>
             <div class="formula-item-desc">
-              Aplicada somente quando 3,00 ≤ MS &lt; 7,00. Para aprovação após a AF, a Média Final (MF) deve ser maior ou igual a <strong>5,00</strong>.
+              Aplicada somente quando 3,0 ≤ MS &lt; 7,0 (com MS arredondada). A nota mínima exibida segue critério conservador (10,0 − MS). Para aprovação após a AF, a Média Final (MF) arredondada deve ser maior ou igual a <strong>5,0</strong>.
+            </div>
+          </div>
+
+          <div class="formula-item">
+            <div class="formula-item-title">Arredondamento — Padrão IFCE (Q-Acadêmico)</div>
+            <div class="formula-item-desc">
+              As médias (N1, N2, MS e MF) são exibidas com <strong>1 casa decimal</strong> usando arredondamento matemático padrão (<em>half-up</em>): centésimas ≥ 5 arredondam para cima (ex.: 6,95 → 7,0; 4,95 → 5,0) e &lt; 5 mantêm a primeira casa (ex.: 6,94 → 6,9; 7,02 → 7,0). A MS é calculada com os valores exatos de N1 e N2 e arredondada ao final; a situação acadêmica usa os valores já arredondados.
             </div>
           </div>
         </div>
