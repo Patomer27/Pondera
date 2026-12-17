@@ -371,6 +371,94 @@
         assertEqual(evComAF0.finalStatusCode, 'failed_af', 'Reprovado na AF');
       });
 
+      // 27. AF comparativa: MS = 5,9 -> conservadora 4,1 | arredondada 4,0 (4,95 -> 5,0)
+      test('AF comparativa (MS = 5,9): conservadora = 4,1 e arredondada = 4,0 (4,95 -> 5,0)', () => {
+        const req = M.calculateRequiredAF(5.9);
+        assertEqual(M.formatGrade(req.afMinConservadora), '4,1', 'afMinConservadora');
+        assertEqual(M.formatGrade(req.afMinArredondada), '4,0', 'afMinArredondada');
+        assertEqual(M.formatExactGrade(req.mfWithArredExact), '4,95', 'mfWithArredExact');
+        assertEqual(M.formatGrade(req.mfWithArred), '5,0', 'mfWithArred');
+      });
+
+      // 28. AF comparativa: MS = 6,9 -> conservadora 3,1 | arredondada 3,0
+      test('AF comparativa (MS = 6,9): conservadora = 3,1 e arredondada = 3,0', () => {
+        const req = M.calculateRequiredAF(6.9);
+        assertEqual(M.formatGrade(req.afMinConservadora), '3,1', 'afMinConservadora');
+        assertEqual(M.formatGrade(req.afMinArredondada), '3,0', 'afMinArredondada');
+      });
+
+      // 29. AF comparativa: MS = 3,0 -> conservadora 7,0 | arredondada 6,9
+      test('AF comparativa (MS = 3,0): conservadora = 7,0 e arredondada = 6,9', () => {
+        const req = M.calculateRequiredAF(3.0);
+        assertEqual(M.formatGrade(req.afMinConservadora), '7,0', 'afMinConservadora');
+        assertEqual(M.formatGrade(req.afMinArredondada), '6,9', 'afMinArredondada');
+      });
+
+      // 30. Faltas: 80 / 25% -> maxAbsences = 20; 0 faltas -> remaining = 20, 100,0%, Regular
+      test('Faltas (80h / 25% / 0 faltas): limite 20, restam 20, frequência 100,0%, Regular', () => {
+        const att = M.evaluateAttendance({ workload: 80, absenceLimitPct: 25, absences: 0 });
+        assertEqual(att.configured, true, 'configured');
+        assertEqual(att.maxAbsences, 20, 'maxAbsences');
+        assertEqual(att.remaining, 20, 'remaining');
+        assertEqual(att.attendancePctText, '100,0%', 'attendancePctText');
+        assertEqual(att.statusLabel, 'Regular', 'statusLabel');
+      });
+
+      // 31. Faltas: 40 / 25% -> maxAbsences = 10; 10 faltas -> remaining = 0, 75,0%, No limite
+      test('Faltas (40h / 25% / 10 faltas): limite 10, restam 0, frequência 75,0%, No limite', () => {
+        const att = M.evaluateAttendance({ workload: 40, absenceLimitPct: 25, absences: 10 });
+        assertEqual(att.maxAbsences, 10, 'maxAbsences');
+        assertEqual(att.remaining, 0, 'remaining');
+        assertEqual(att.attendancePctText, '75,0%', 'attendancePctText');
+        assertEqual(att.statusLabel, 'No limite', 'statusLabel');
+      });
+
+      // 32. Faltas: 40 / 25% com 11 faltas -> remaining = -1, 72,5%, Limite excedido
+      test('Faltas (40h / 25% / 11 faltas): remaining -1, frequência 72,5%, Limite excedido', () => {
+        const att = M.evaluateAttendance({ workload: 40, absenceLimitPct: 25, absences: 11 });
+        assertEqual(att.maxAbsences, 10, 'maxAbsences');
+        assertEqual(att.remaining, -1, 'remaining');
+        assertEqual(att.attendancePctText, '72,5%', 'attendancePctText');
+        assertEqual(att.statusLabel, 'Limite excedido', 'statusLabel');
+      });
+
+      // 33. Faltas: 30 / 25% -> maxAbsences = 7 (conservador para baixo, não 8)
+      test('Faltas (30h / 25%): limite conservador arredondado para baixo = 7', () => {
+        const att = M.evaluateAttendance({ workload: 30, absenceLimitPct: 25, absences: 0 });
+        assertEqual(att.maxAbsences, 7, 'maxAbsences');
+      });
+
+      // 34. Faltas: 80 / 20% (percentual editável) -> maxAbsences = 16
+      test('Faltas (80h / 20% editável): limite = 16', () => {
+        const att = M.evaluateAttendance({ workload: 80, absenceLimitPct: 20, absences: 0 });
+        assertEqual(att.maxAbsences, 16, 'maxAbsences');
+      });
+
+      // 35. Faltas: 100 / 29% (checagem de ponto flutuante) -> maxAbsences = 29
+      test('Faltas (100h / 29% — proteção contra ponto flutuante): limite = 29', () => {
+        const att = M.evaluateAttendance({ workload: 100, absenceLimitPct: 29, absences: 0 });
+        assertEqual(att.maxAbsences, 29, 'maxAbsences');
+      });
+
+      // 36. Faltas: workload = null -> unconfigured + retrocompatibilidade de backup antigo
+      test('Faltas (workload = null): estado unconfigured e retrocompatibilidade com registros antigos', () => {
+        const att = M.evaluateAttendance({ workload: null, absenceLimitPct: 25, absences: 0 });
+        assertEqual(att.configured, false, 'configured');
+        assertEqual(att.statusCode, 'unconfigured', 'statusCode');
+
+        const legacyJson = JSON.stringify({
+          schemaVersion: 1,
+          theme: 'dark',
+          activePeriodId: 'p1',
+          periods: [{ id: 'p1', name: '2026.1' }],
+          subjects: [{ id: 's1', periodId: 'p1', name: 'Legada', grades: { n1Av1: '7,0' } }]
+        });
+        const restored = S.parseBackupJson(legacyJson);
+        assertEqual(restored.subjects[0].workload, null, 'default workload');
+        assertEqual(restored.subjects[0].absenceLimitPct, 25, 'default absenceLimitPct');
+        assertEqual(restored.subjects[0].absences, 0, 'default absences');
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');

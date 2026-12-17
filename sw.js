@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pondera-cache-v6';
+const CACHE_NAME = 'pondera-cache-v7';
 
 const PRECACHE_ASSETS = [
   './',
@@ -20,7 +20,13 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
   );
-  self.skipWaiting();
+  // Não chama skipWaiting() automaticamente: aguarda confirmação do usuário via SKIP_WAITING
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {

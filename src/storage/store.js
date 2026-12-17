@@ -62,6 +62,30 @@
     return String(val).trim();
   }
 
+  function sanitizeWorkload(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number') {
+      return Number.isInteger(val) && val > 0 ? val : null;
+    }
+    const str = String(val).trim();
+    if (!/^\d+$/.test(str)) return null;
+    const num = Number(str);
+    return Number.isInteger(num) && num > 0 ? num : null;
+  }
+
+  function sanitizeAbsenceLimitPct(val) {
+    if (val === null || val === undefined || val === '') return 25;
+    const num = typeof val === 'number' ? val : Number(String(val).trim().replace(',', '.'));
+    if (!Number.isFinite(num) || num < 1 || num > 100) return 25;
+    return Math.round(num * 100) / 100;
+  }
+
+  function sanitizeAbsences(val) {
+    if (val === null || val === undefined || val === '') return 0;
+    const num = Number(val);
+    return Number.isInteger(num) && num >= 0 ? num : 0;
+  }
+
   function sanitizeState(raw) {
     if (!raw || typeof raw !== 'object') {
       return createDefaultState();
@@ -107,6 +131,9 @@
             n2Av2: sanitizeGradeField(g.n2Av2),
             af: sanitizeGradeField(g.af)
           },
+          workload: sanitizeWorkload(s.workload),
+          absenceLimitPct: sanitizeAbsenceLimitPct(s.absenceLimitPct),
+          absences: sanitizeAbsences(s.absences),
           createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
           updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
         };
@@ -160,6 +187,9 @@
       periodId: targetPeriodId,
       name: trimmed,
       grades: createEmptyGrades(),
+      workload: null,
+      absenceLimitPct: 25,
+      absences: 0,
       createdAt: nowIso,
       updatedAt: nowIso
     };
@@ -213,6 +243,27 @@
     subject.updatedAt = new Date().toISOString();
     saveState(state);
     return subject;
+  }
+
+  function updateSubjectAttendance(state, subjectId, patch = {}) {
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    if (Object.prototype.hasOwnProperty.call(patch, 'workload')) {
+      subject.workload = sanitizeWorkload(patch.workload);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'absenceLimitPct')) {
+      subject.absenceLimitPct = sanitizeAbsenceLimitPct(patch.absenceLimitPct);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'absences')) {
+      subject.absences = sanitizeAbsences(patch.absences);
+    }
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function resetSubjectAbsences(state, subjectId) {
+    return updateSubjectAttendance(state, subjectId, { absences: 0 });
   }
 
   function deleteSubject(state, subjectId) {
@@ -325,6 +376,8 @@
     updateSubjectGrade,
     updateSubjectGradesBatch,
     clearSubjectGrades,
+    updateSubjectAttendance,
+    resetSubjectAbsences,
     deleteSubject,
     createPeriod,
     renamePeriod,

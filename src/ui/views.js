@@ -32,7 +32,7 @@
    */
   function renderDashboard(state) {
     const { escapeHtml } = Pondera.Components;
-    const { evaluateSubject, summarizeSubjects, formatGrade } = Pondera.Math;
+    const { evaluateSubject, evaluateAttendance, summarizeSubjects, formatGrade } = Pondera.Math;
     const icons = Pondera.Icons;
 
     const activePeriod =
@@ -43,7 +43,12 @@
     const cardsHtml = periodSubjects
       .map((subject) => {
         const ev = evaluateSubject(subject.grades);
+        const att = evaluateAttendance(subject);
         const badge = getCardBadgeMeta(ev);
+        const attTagHtml =
+          att.configured && att.cardTag
+            ? `<span class="att-card-tag att-card-tag--${att.tone}">${escapeHtml(att.cardTag)}</span>`
+            : '';
 
         const isPartial = ev.statusCode === 'partial' && ev.partial;
         const scoreDisplay =
@@ -90,6 +95,7 @@
                     <span class="status-dot"></span>
                     ${escapeHtml(badge.label)}
                   </span>
+                  ${attTagHtml}
                 </div>
               </div>
               <div class="subject-card-score">
@@ -393,7 +399,8 @@
         <div class="af-required-banner" id="out-af-required-banner">
           <div>
             <div class="af-required-label" id="out-af-req-label">Nota mínima necessária na AF</div>
-            <div class="af-required-formula" id="out-af-req-formula">AF necessária = 10 − MS</div>
+            <div class="af-required-formula" id="out-af-req-formula">AF necessária = 10,0 − MS</div>
+            <div class="af-required-rounded-note" id="out-af-req-rounded-note" hidden></div>
           </div>
           <div class="af-required-value" id="out-af-req-value">—</div>
         </div>
@@ -469,6 +476,99 @@
           </div>
           <div class="formula-pill-box" id="out-formula-text">
             MS = ((N1 × 2) + (N2 × 3)) ÷ 5
+          </div>
+        </div>
+      </section>
+
+      <!-- Card: Frequência e faltas (opcional, por carga horária variável) -->
+      <section class="card" id="section-attendance" aria-label="Frequência e faltas">
+        <div class="card-head">
+          <h2 class="card-title">Frequência e faltas</h2>
+          <div id="out-att-badge" hidden></div>
+        </div>
+
+        <div class="inputs-grid">
+          <div class="field-group">
+            <label class="field-label" for="input-workload">
+              <span>Carga horária</span>
+              <span class="field-hint">total aulas</span>
+            </label>
+            <input
+              type="text"
+              inputmode="numeric"
+              id="input-workload"
+              class="grade-input"
+              placeholder="Ex.: 80"
+              value="${subject.workload !== null && subject.workload !== undefined ? escapeHtml(subject.workload) : ''}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-workload"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-absenceLimitPct">
+              <span>Limite de faltas (%)</span>
+              <span class="field-hint">padrão 25%</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-absenceLimitPct"
+              class="grade-input"
+              placeholder="25"
+              value="${escapeHtml(subject.absenceLimitPct !== undefined ? String(subject.absenceLimitPct).replace('.', ',') : '25')}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-absenceLimitPct"></div>
+          </div>
+        </div>
+
+        <div class="preset-chips" role="group" aria-label="Atalhos de carga horária">
+          <button type="button" class="preset-chip" data-workload-preset="40">40</button>
+          <button type="button" class="preset-chip" data-workload-preset="60">60</button>
+          <button type="button" class="preset-chip" data-workload-preset="80">80</button>
+          <button type="button" class="preset-chip" data-workload-preset="100">100</button>
+        </div>
+
+        <p class="att-empty-note" id="out-att-empty-note">
+          Informe a carga horária (total de aulas) ou toque em um atalho acima para acompanhar suas faltas e frequência.
+        </p>
+
+        <div class="att-configured-body" id="att-configured-body" hidden>
+          <div class="att-stepper" role="group" aria-label="Contador de faltas">
+            <button type="button" class="att-step-btn" id="btn-abs-minus" aria-label="Remover 1 falta">−1</button>
+            <div class="att-counter-display">
+              <span class="att-counter-num" id="out-abs-count">0</span>
+              <span class="att-counter-unit" id="out-abs-unit">faltas</span>
+            </div>
+            <button type="button" class="att-step-btn att-step-btn--primary" id="btn-abs-plus1" aria-label="Adicionar 1 falta">+1</button>
+            <button type="button" class="att-step-btn att-step-btn--plus2" id="btn-abs-plus2" aria-label="Adicionar 2 faltas (aula dupla)" title="Aula dupla (+2)">+2</button>
+          </div>
+
+          <div class="att-bar-track" aria-label="Uso da margem de faltas">
+            <div class="att-bar-fill att-bar-fill--approved" id="out-att-bar-fill" style="width: 0%;"></div>
+          </div>
+
+          <div class="att-stats-row">
+            <div class="att-stat-box">
+              <span class="att-stat-label">Limite</span>
+              <span class="att-stat-value" id="out-att-limit">—</span>
+            </div>
+            <div class="att-stat-box">
+              <span class="att-stat-label" id="out-att-remaining-label">Restam</span>
+              <span class="att-stat-value" id="out-att-remaining">—</span>
+            </div>
+            <div class="att-stat-box">
+              <span class="att-stat-label">Frequência</span>
+              <span class="att-stat-value" id="out-att-pct">—</span>
+            </div>
+          </div>
+
+          <div class="att-message" id="out-att-message"></div>
+
+          <div class="att-footer-row">
+            <span class="att-unit-note">1 falta = 1 hora-aula (ou unidade da carga horária)</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-abs-reset" hidden>Zerar faltas</button>
           </div>
         </div>
       </section>
@@ -757,6 +857,7 @@
       const afRequiredBanner = document.getElementById('out-af-required-banner');
       const reqLabel = document.getElementById('out-af-req-label');
       const reqFormula = document.getElementById('out-af-req-formula');
+      const reqRoundedNote = document.getElementById('out-af-req-rounded-note');
       const reqVal = document.getElementById('out-af-req-value');
       const mfVal = document.getElementById('out-mf-value');
       const mfExactEl = document.getElementById('out-mf-exact');
@@ -796,11 +897,24 @@
             : 'Aprovação matematicamente impossível';
         }
         if (reqFormula) {
-          reqFormula.textContent = `Critério conservador: 10,0 − ${formatGrade(ev.ms)} = ${formatGrade(ev.requiredAF.raw)}`;
+          reqFormula.textContent = `Critério seguro: 10,0 − ${formatGrade(ev.ms)} = ${formatGrade(ev.requiredAF.afMinConservadora)}`;
+        }
+        if (reqRoundedNote) {
+          const hasLowerRounded =
+            ev.requiredAF.possible &&
+            ev.requiredAF.afMinArredondada !== null &&
+            ev.requiredAF.afMinArredondada < ev.requiredAF.afMinConservadora - 1e-6;
+          if (hasLowerRounded) {
+            reqRoundedNote.hidden = false;
+            reqRoundedNote.textContent = `Se a MF também arredondar (half-up): ${formatGrade(ev.requiredAF.afMinArredondada)} → ${formatExactGrade(ev.requiredAF.mfWithArredExact)} (${formatGrade(ev.requiredAF.mfWithArred)}).`;
+          } else {
+            reqRoundedNote.hidden = true;
+            reqRoundedNote.textContent = '';
+          }
         }
         if (reqVal) {
           reqVal.textContent = ev.requiredAF.possible
-            ? formatGrade(ev.requiredAF.clamped)
+            ? formatGrade(ev.requiredAF.afMinConservadora)
             : 'Impossível';
         }
 
@@ -845,6 +959,10 @@
         }
         if (reqLabel) reqLabel.textContent = 'Nota mínima necessária na AF';
         if (reqFormula) reqFormula.textContent = 'AF necessária = 10,0 − MS';
+        if (reqRoundedNote) {
+          reqRoundedNote.hidden = true;
+          reqRoundedNote.textContent = '';
+        }
         if (reqVal) reqVal.textContent = '—';
         if (mfVal) {
           mfVal.textContent = '—';
@@ -941,11 +1059,135 @@
         resMf.textContent = '—';
       }
     }
+
+    // 8. Frequência e faltas
+    updateAttendanceOutputs(subject);
+  }
+
+  /**
+   * Atualiza o card de Frequência e faltas sem recriar os inputs (reset explícito via if/else).
+   */
+  function updateAttendanceOutputs(subject, rawOverride = null) {
+    const { escapeHtml } = Pondera.Components;
+    const { evaluateAttendance } = Pondera.Math;
+
+    const source = rawOverride
+      ? {
+          workload: rawOverride.workload !== undefined ? rawOverride.workload : subject.workload,
+          absenceLimitPct:
+            rawOverride.absenceLimitPct !== undefined ? rawOverride.absenceLimitPct : subject.absenceLimitPct,
+          absences: subject.absences
+        }
+      : subject;
+
+    const att = evaluateAttendance(source);
+
+    const workloadInput = document.getElementById('input-workload');
+    const limitInput = document.getElementById('input-absenceLimitPct');
+    const errWorkload = document.getElementById('err-workload');
+    const errLimit = document.getElementById('err-absenceLimitPct');
+
+    if (workloadInput) workloadInput.classList.toggle('is-invalid', Boolean(att.workloadError));
+    if (limitInput) limitInput.classList.toggle('is-invalid', Boolean(att.limitPctError));
+    if (errWorkload) errWorkload.textContent = att.workloadError || '';
+    if (errLimit) errLimit.textContent = att.limitPctError || '';
+
+    // Atalhos rápidos de carga horária
+    document.querySelectorAll('[data-workload-preset]').forEach((chip) => {
+      const val = Number(chip.getAttribute('data-workload-preset'));
+      chip.classList.toggle('is-active', att.configured && att.workload === val);
+    });
+
+    const badgeEl = document.getElementById('out-att-badge');
+    const emptyNoteEl = document.getElementById('out-att-empty-note');
+    const bodyEl = document.getElementById('att-configured-body');
+    const countEl = document.getElementById('out-abs-count');
+    const unitEl = document.getElementById('out-abs-unit');
+    const minusBtn = document.getElementById('btn-abs-minus');
+    const barFillEl = document.getElementById('out-att-bar-fill');
+    const limitEl = document.getElementById('out-att-limit');
+    const remLabelEl = document.getElementById('out-att-remaining-label');
+    const remEl = document.getElementById('out-att-remaining');
+    const pctEl = document.getElementById('out-att-pct');
+    const msgEl = document.getElementById('out-att-message');
+    const resetBtn = document.getElementById('btn-abs-reset');
+
+    if (att.configured) {
+      if (emptyNoteEl) emptyNoteEl.hidden = true;
+      if (bodyEl) bodyEl.hidden = false;
+
+      if (badgeEl) {
+        badgeEl.hidden = false;
+        badgeEl.innerHTML = `
+          <span class="status-badge status-badge--${att.tone}">
+            <span class="status-dot"></span>
+            ${escapeHtml(att.statusLabel)}
+          </span>
+        `;
+      }
+
+      if (countEl) countEl.textContent = String(att.absences);
+      if (unitEl) unitEl.textContent = att.absences === 1 ? 'falta' : 'faltas';
+      if (minusBtn) minusBtn.disabled = att.absences <= 0;
+
+      if (barFillEl) {
+        barFillEl.style.width = `${att.usagePct.toFixed(1)}%`;
+        barFillEl.className = `att-bar-fill att-bar-fill--${att.tone}`;
+      }
+
+      if (limitEl) limitEl.textContent = String(att.maxAbsences);
+
+      if (remLabelEl && remEl) {
+        if (att.remaining < 0) {
+          remLabelEl.textContent = 'Excedeu';
+          remEl.textContent = String(Math.abs(att.remaining));
+        } else {
+          remLabelEl.textContent = 'Restam';
+          remEl.textContent = String(att.remaining);
+        }
+        remEl.className = `att-stat-value att-stat-value--${att.tone}`;
+      }
+
+      if (pctEl) {
+        pctEl.textContent = att.attendancePctText;
+        pctEl.className = `att-stat-value att-stat-value--${att.tone}`;
+      }
+
+      if (msgEl) msgEl.textContent = att.message;
+      if (resetBtn) resetBtn.hidden = att.absences <= 0;
+    } else {
+      if (emptyNoteEl) emptyNoteEl.hidden = false;
+      if (bodyEl) bodyEl.hidden = true;
+      if (badgeEl) {
+        badgeEl.hidden = true;
+        badgeEl.innerHTML = '';
+      }
+      if (countEl) countEl.textContent = '0';
+      if (unitEl) unitEl.textContent = 'faltas';
+      if (minusBtn) minusBtn.disabled = true;
+      if (barFillEl) {
+        barFillEl.style.width = '0%';
+        barFillEl.className = 'att-bar-fill att-bar-fill--approved';
+      }
+      if (limitEl) limitEl.textContent = '—';
+      if (remLabelEl) remLabelEl.textContent = 'Restam';
+      if (remEl) {
+        remEl.textContent = '—';
+        remEl.className = 'att-stat-value';
+      }
+      if (pctEl) {
+        pctEl.textContent = '—';
+        pctEl.className = 'att-stat-value';
+      }
+      if (msgEl) msgEl.textContent = '';
+      if (resetBtn) resetBtn.hidden = true;
+    }
   }
 
   Pondera.Views = {
     renderDashboard,
     renderSubjectDetail,
-    updateSubjectDetailOutputs
+    updateSubjectDetailOutputs,
+    updateAttendanceOutputs
   };
 })(typeof window !== 'undefined' ? window : globalThis);

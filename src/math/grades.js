@@ -209,18 +209,41 @@
   }
 
   /**
-   * Calcula a nota mínima necessária na Avaliação Final (exibição conservadora):
-   * AF necessária = 10 - MS_arredondada.
+   * Calcula a nota mínima necessária na Avaliação Final:
+   * - afMinConservadora (clamped): critério conservador 10,0 - MS_arredondada (garante MF >= 5,0 sem depender de arredondamento)
+   * - afMinArredondada: menor nota (0,0..10,0 em passos de 0,1) que atinge roundHalfUp1((MS + AF) / 2) >= 5,0
    */
   function calculateRequiredAF(msRounded) {
     if (msRounded === null || !Number.isFinite(msRounded)) return null;
     const rawRequired = normalizeFloat((FINAL_APPROVAL_THRESHOLD * 2) - msRounded); // 10 - MS_arredondada
     const possible = rawRequired <= MAX_GRADE;
     const clamped = roundHalfUp1(Math.max(MIN_GRADE, Math.min(MAX_GRADE, rawRequired)));
+
+    let afMinArredondada = null;
+    let mfWithArredExact = null;
+    let mfWithArred = null;
+    if (possible) {
+      for (let t = 0; t <= 100; t++) {
+        const candidate = t / 10;
+        const mfExact = calculateFinalAverage(msRounded, candidate);
+        const mfRounded = roundHalfUp1(mfExact);
+        if (mfRounded >= FINAL_APPROVAL_THRESHOLD) {
+          afMinArredondada = normalizeFloat(candidate);
+          mfWithArredExact = mfExact;
+          mfWithArred = mfRounded;
+          break;
+        }
+      }
+    }
+
     return {
       raw: rawRequired,
       clamped,
-      possible
+      possible,
+      afMinConservadora: clamped,
+      afMinArredondada,
+      mfWithArredExact,
+      mfWithArred
     };
   }
 
@@ -690,6 +713,153 @@
   }
 
   /**
+   * Avalia frequência e controle de faltas com base na carga horária variável.
+   * - maxAbsences = Math.floor((workload * absenceLimitPct) / 100 + 1e-9) (conservador)
+   * - remaining = maxAbsences - absences (pode ser negativo se exceder)
+   * - attendancePct = roundHalfUp1(clamp(0..100, ((workload - absences) / workload) * 100))
+   */
+  function evaluateAttendance(raw = {}) {
+    const rawWorkload = raw && raw.workload !== undefined ? raw.workload : null;
+    const rawLimitPct = raw && raw.absenceLimitPct !== undefined ? raw.absenceLimitPct : 25;
+    const rawAbsences = raw && raw.absences !== undefined ? raw.absences : 0;
+
+    let workload = null;
+    let workloadError = null;
+    if (rawWorkload !== null && rawWorkload !== undefined && String(rawWorkload).trim() !== '') {
+      const str = String(rawWorkload).trim();
+      if (!/^\d+$/.test(str)) {
+        workloadError = 'Informe um número inteiro positivo (ex.: 80).';
+      } else {
+        const num = Number(str);
+        if (!Number.isFinite(num) || num <= 0) {
+          workloadError = 'A carga horária deve ser maior que zero.';
+        } else {
+          workload = num;
+        }
+      }
+    }
+
+    let absenceLimitPct = 25;
+    let limitPctError = null;
+    if (rawLimitPct !== null && rawLimitPct !== undefined && String(rawLimitPct).trim() !== '') {
+      const str = String(rawLimitPct).trim().replace(',', '.');
+      if (!/^\d*(\.\d+)?$/.test(str) || str === '.') {
+        limitPctError = 'Informe um percentual válido (1 a 100).';
+      } else {
+        const num = Number(str);
+        if (!Number.isFinite(num) || num < 1 || num > 100) {
+          limitPctError = 'O limite deve estar entre 1% e 100%.';
+        } else {
+          absenceLimitPct = normalizeFloat(num);
+        }
+      }
+    }
+
+    const absencesNum = Number(rawAbsences);
+    const absences = Number.isInteger(absencesNum) && absencesNum >= 0 ? absencesNum : 0;
+
+    if (workload === null || workloadError || limitPctError) {
+      return {
+        configured: false,
+        workload,
+        absenceLimitPct,
+        absences,
+        workloadError,
+        limitPctError,
+        maxAbsences: null,
+        remaining: null,
+        attendancePct: null,
+        attendancePctText: '—',
+        usagePct: 0,
+        statusCode: 'unconfigured',
+        tone: 'pending',
+        statusLabel: 'Não configurado',
+        message: 'Informe a carga horária para acompanhar suas faltas e frequência.',
+        cardTag: null
+      };
+    }
+
+    const maxAbsences = Math.floor((workload * absenceLimitPct) / 100 + 1e-9);
+    const remaining = maxAbsences - absences;
+    const attendancePctRaw = Math.max(0, Math.min(100, ((workload - absences) / workload) * 100));
+    const attendancePct = roundHalfUp1(attendancePctRaw);
+    const attendancePctText = `${formatGrade(attendancePct)}%`;
+    const usagePct =
+      maxAbsences > 0
+        ? Math.max(0, Math.min(100, (absences / maxAbsences) * 100))
+        : absences > 0
+        ? 100
+        : 0;
+
+    let statusCode = 'regular';
+    let tone = 'approved';
+    let statusLabel = 'Regular';
+    let message = '';
+
+    const warningMargin = Math.max(2, Math.floor(maxAbsences * 0.25));
+
+    if (absences > maxAbsences) {
+      statusCode = 'exceeded';
+      tone = 'failed';
+      statusLabel = 'Limite excedido';
+      const excess = absences - maxAbsences;
+      message =
+        excess === 1
+          ? 'Excedeu o limite em 1 aula.'
+          : `Excedeu o limite em ${excess} aulas.`;
+    } else if (absences === maxAbsences) {
+      statusCode = 'at_limit';
+      tone = 'final_exam';
+      statusLabel = 'No limite';
+      message = 'Não pode mais faltar.';
+    } else if (remaining <= warningMargin) {
+      statusCode = 'warning';
+      tone = 'final_exam';
+      statusLabel = 'Atenção';
+      message =
+        remaining === 1
+          ? 'Ainda pode faltar 1 aula.'
+          : `Ainda pode faltar ${remaining} aulas.`;
+    } else {
+      statusCode = 'regular';
+      tone = 'approved';
+      statusLabel = 'Regular';
+      message =
+        remaining === 1
+          ? 'Ainda pode faltar 1 aula.'
+          : `Ainda pode faltar ${remaining} aulas.`;
+    }
+
+    let cardTag = null;
+    if (statusCode === 'exceeded') {
+      cardTag = `Excedeu faltas (${absences}/${maxAbsences})`;
+    } else if (statusCode === 'at_limit') {
+      cardTag = `No limite (${absences}/${maxAbsences} faltas)`;
+    } else if (absences > 0 || statusCode === 'warning') {
+      cardTag = `${absences}/${maxAbsences} ${absences === 1 ? 'falta' : 'faltas'}`;
+    }
+
+    return {
+      configured: true,
+      workload,
+      absenceLimitPct,
+      absences,
+      workloadError: null,
+      limitPctError: null,
+      maxAbsences,
+      remaining,
+      attendancePct,
+      attendancePctText,
+      usagePct,
+      statusCode,
+      tone,
+      statusLabel,
+      message,
+      cardTag
+    };
+  }
+
+  /**
    * Calcula o resumo estatístico de uma lista de disciplinas.
    * Disciplinas com menos de 4 notas permanecem contabilizadas como pendentes/parciais.
    */
@@ -744,6 +914,7 @@
     calculatePartialProjection,
     calculateMissingGuidance,
     evaluateSubject,
+    evaluateAttendance,
     summarizeSubjects
   };
 })(typeof window !== 'undefined' ? window : globalThis);

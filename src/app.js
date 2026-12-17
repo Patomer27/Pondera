@@ -10,6 +10,9 @@
   let currentView = 'dashboard'; // 'dashboard' | 'detail'
   let activeSubjectId = null;
   let deferredInstallPrompt = null;
+  let waitingServiceWorker = null;
+  let updateBannerDismissed = false;
+  let isRefreshing = false;
 
   function applyTheme(theme) {
     const resolved = theme === 'light' ? 'light' : 'dark';
@@ -243,6 +246,109 @@
         }
       });
     });
+
+    // Controles de Frequência e faltas
+    const workloadInput = document.getElementById('input-workload');
+    const limitPctInput = document.getElementById('input-absenceLimitPct');
+
+    if (workloadInput) {
+      workloadInput.addEventListener('input', () => {
+        const rawVal = workloadInput.value.trim();
+        if (rawVal === '') {
+          Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: null });
+          Pondera.Views.updateAttendanceOutputs(subject);
+          return;
+        }
+        const check = Pondera.Math.evaluateAttendance({
+          workload: rawVal,
+          absenceLimitPct: limitPctInput ? limitPctInput.value : subject.absenceLimitPct,
+          absences: subject.absences
+        });
+        if (!check.workloadError && check.workload !== null) {
+          Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: check.workload });
+        }
+        Pondera.Views.updateAttendanceOutputs(subject, {
+          workload: rawVal,
+          absenceLimitPct: limitPctInput ? limitPctInput.value : subject.absenceLimitPct
+        });
+      });
+    }
+
+    if (limitPctInput) {
+      limitPctInput.addEventListener('input', () => {
+        const rawPct = limitPctInput.value.trim();
+        const check = Pondera.Math.evaluateAttendance({
+          workload: workloadInput ? workloadInput.value : subject.workload,
+          absenceLimitPct: rawPct,
+          absences: subject.absences
+        });
+        if (rawPct !== '' && !check.limitPctError) {
+          Pondera.Storage.updateSubjectAttendance(state, subject.id, {
+            absenceLimitPct: check.absenceLimitPct
+          });
+        }
+        Pondera.Views.updateAttendanceOutputs(subject, {
+          workload: workloadInput ? workloadInput.value : subject.workload,
+          absenceLimitPct: rawPct
+        });
+      });
+
+      limitPctInput.addEventListener('blur', () => {
+        const rawPct = limitPctInput.value.trim();
+        const check = Pondera.Math.evaluateAttendance({
+          workload: subject.workload,
+          absenceLimitPct: rawPct,
+          absences: subject.absences
+        });
+        if (rawPct === '' || check.limitPctError) {
+          limitPctInput.value = String(subject.absenceLimitPct).replace('.', ',');
+          Pondera.Views.updateAttendanceOutputs(subject);
+        } else {
+          const normalizedDisplay = String(check.absenceLimitPct).replace('.', ',');
+          limitPctInput.value = normalizedDisplay;
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-workload-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const preset = Number(chip.getAttribute('data-workload-preset'));
+        if (workloadInput) workloadInput.value = String(preset);
+        Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: preset });
+        Pondera.Views.updateAttendanceOutputs(subject);
+      });
+    });
+
+    const adjustAbsences = (delta) => {
+      const next = Math.max(0, (subject.absences || 0) + delta);
+      Pondera.Storage.updateSubjectAttendance(state, subject.id, { absences: next });
+      Pondera.Views.updateAttendanceOutputs(subject);
+    };
+
+    const minusBtn = document.getElementById('btn-abs-minus');
+    const plus1Btn = document.getElementById('btn-abs-plus1');
+    const plus2Btn = document.getElementById('btn-abs-plus2');
+    const resetAbsBtn = document.getElementById('btn-abs-reset');
+
+    if (minusBtn) minusBtn.addEventListener('click', () => adjustAbsences(-1));
+    if (plus1Btn) plus1Btn.addEventListener('click', () => adjustAbsences(1));
+    if (plus2Btn) plus2Btn.addEventListener('click', () => adjustAbsences(2));
+
+    if (resetAbsBtn) {
+      resetAbsBtn.addEventListener('click', () => {
+        Pondera.Components.openConfirmModal({
+          title: 'Zerar faltas?',
+          message: `Deseja zerar o contador de faltas de "${subject.name}"? A carga horária e as notas serão mantidas.`,
+          confirmText: 'Zerar faltas',
+          danger: true,
+          onConfirm() {
+            Pondera.Storage.resetSubjectAbsences(state, subject.id);
+            Pondera.Views.updateAttendanceOutputs(subject);
+            Pondera.Components.showToast('Contador de faltas zerado.');
+          }
+        });
+      });
+    }
   }
 
   function exportBackup() {
@@ -362,17 +468,88 @@
     });
   }
 
+  function showUpdateBanner(worker) {
+    if (!worker || !navigator.serviceWorker.controller || updateBannerDismissed) return;
+    waitingServiceWorker = worker;
+    const banner = document.getElementById('update-banner');
+    if (banner) {
+      banner.hidden = false;
+      document.body.classList.add('has-update-banner');
+    }
+  }
+
+  function hideUpdateBanner() {
+    const banner = document.getElementById('update-banner');
+    if (banner) {
+      banner.hidden = true;
+      document.body.classList.remove('has-update-banner');
+    }
+  }
+
+  function initUpdateBannerControls() {
+    const reloadBtn = document.getElementById('btn-sw-reload');
+    const dismissBtn = document.getElementById('btn-sw-dismiss');
+
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', () => {
+        if (waitingServiceWorker) {
+          waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          window.location.reload();
+        }
+      });
+    }
+
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        updateBannerDismissed = true;
+        hideUpdateBanner();
+      });
+    }
+  }
+
   function setupPWA() {
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
     });
 
+    initUpdateBannerControls();
+
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (isRefreshing) return;
+        isRefreshing = true;
+        window.location.reload();
+      });
+
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch((err) => {
-          console.warn('Pondera SW registration skipped:', err);
-        });
+        navigator.serviceWorker
+          .register('./sw.js')
+          .then((registration) => {
+            if (registration.waiting && navigator.serviceWorker.controller) {
+              showUpdateBanner(registration.waiting);
+            }
+
+            registration.addEventListener('updatefound', () => {
+              const newWorker = registration.installing;
+              if (!newWorker) return;
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  showUpdateBanner(newWorker);
+                }
+              });
+            });
+
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') {
+                registration.update().catch(() => {});
+              }
+            });
+          })
+          .catch((err) => {
+            console.warn('Pondera SW registration skipped:', err);
+          });
       });
     }
   }

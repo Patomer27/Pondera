@@ -61,6 +61,18 @@
     <!-- Modal Layer -->
     <div id="modal-root" class="modal-root" aria-hidden="true"></div>
 
+    <!-- PWA Update Banner (starts hidden) -->
+    <div id="update-banner" class="update-banner" role="region" aria-live="polite" aria-label="Atualização disponível" hidden>
+      <div class="update-banner-copy">
+        <span class="update-banner-dot" aria-hidden="true"></span>
+        <span>Nova versão disponível</span>
+      </div>
+      <div class="update-banner-actions">
+        <button type="button" class="btn btn-primary btn-xs" id="btn-sw-reload">Recarregar</button>
+        <button type="button" class="update-dismiss-btn" id="btn-sw-dismiss" aria-label="Dispensar aviso" title="Dispensar">×</button>
+      </div>
+    </div>
+
     <!-- Toast Notifications -->
     <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
 

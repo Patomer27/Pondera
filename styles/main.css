@@ -773,6 +773,11 @@ button {
   right: max(16px, calc((100vw - 600px) / 2 + 16px));
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   z-index: 25;
+  transition: bottom 0.2s ease;
+}
+
+body.has-update-banner .fab-wrap {
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
 }
 
 .fab-btn {
@@ -1380,6 +1385,14 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.af-required-rounded-note {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
 .af-required-value {
   font-size: 1.5rem;
   font-weight: 800;
@@ -1806,4 +1819,309 @@ button {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ==========================================================================
+   Attendance / Absences Card & Dashboard Tag
+   ========================================================================== */
+.att-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.att-card-tag--final_exam {
+  color: var(--status-af);
+  background-color: var(--status-af-bg);
+  border-color: var(--status-af-border);
+}
+
+.att-card-tag--failed {
+  color: var(--status-failed);
+  background-color: var(--status-failed-bg);
+  border-color: var(--status-failed-border);
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.preset-chip {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.preset-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+.preset-chip.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-mint);
+}
+
+.att-empty-note {
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.att-configured-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.att-stepper {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px 48px;
+  gap: 8px;
+  align-items: center;
+}
+
+.att-step-btn {
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.96rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.att-step-btn:hover:not(:disabled) {
+  background-color: var(--bg-card-hover);
+  border-color: var(--accent-border);
+}
+
+.att-step-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.att-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.att-step-btn--primary {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-mint);
+}
+
+.att-step-btn--plus2 {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.att-counter-display {
+  height: 46px;
+  border-radius: 12px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-counter-num {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 46px;
+}
+
+.att-counter-unit {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.att-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bg-track);
+  overflow: hidden;
+}
+
+.att-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.22s ease, background-color 0.2s ease;
+  max-width: 100%;
+}
+
+.att-bar-fill--approved {
+  background-color: var(--status-approved);
+}
+
+.att-bar-fill--final_exam {
+  background-color: var(--status-af);
+}
+
+.att-bar-fill--failed {
+  background-color: var(--status-failed);
+}
+
+.att-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.att-stat-box {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.att-stat-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.att-stat-value {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.att-stat-value--approved {
+  color: var(--status-approved);
+}
+
+.att-stat-value--final_exam {
+  color: var(--status-af);
+}
+
+.att-stat-value--failed {
+  color: var(--status-failed);
+}
+
+.att-message {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.att-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.att-unit-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   PWA Update Available Banner
+   ========================================================================== */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 75;
+  width: min(92vw, 440px);
+  background-color: var(--bg-card-elevated);
+  border: 1px solid var(--accent-border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  animation: toastIn 0.2s ease-out;
+}
+
+.update-banner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.update-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--accent-mint);
+  flex-shrink: 0;
+}
+
+.update-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-xs {
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 0.78rem;
+  border-radius: 9px;
+}
+
+.update-dismiss-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.update-dismiss-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-card);
 }
