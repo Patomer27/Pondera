@@ -7,6 +7,13 @@
   const Pondera = (global.Pondera = global.Pondera || {});
 
   function getCardBadgeMeta(evaluation) {
+    // Se está parcial (1 a 3 notas), exibe a situação parcial ao vivo no card
+    if (evaluation.statusCode === 'partial' && evaluation.partial) {
+      return {
+        badgeClass: evaluation.partial.situacaoParcialCode,
+        label: evaluation.partial.situacaoParcialCardLabel
+      };
+    }
     // Se já fez a AF e tem MF, reflete o resultado final claramente sem confundir MS com MF
     if (evaluation.needsAF && evaluation.finalStatusCode === 'approved_af') {
       return { badgeClass: 'approved', label: 'Aprovado na AF' };
@@ -38,15 +45,31 @@
         const ev = evaluateSubject(subject.grades);
         const badge = getCardBadgeMeta(ev);
 
-        const scoreDisplay = ev.ms !== null ? formatGrade(ev.ms) : '—';
+        const isPartial = ev.statusCode === 'partial' && ev.partial;
+        const scoreDisplay =
+          ev.ms !== null
+            ? formatGrade(ev.ms)
+            : isPartial
+            ? formatGrade(ev.partial.msParcial)
+            : '—';
         let scoreCaption = 'Média semestral';
-        if (ev.ms === null) {
+        if (isPartial) {
+          scoreCaption = `Parcial • máx. ${formatGrade(ev.partial.msMaxima)}`;
+        } else if (ev.ms === null) {
           scoreCaption = ev.statusCode === 'invalid' ? 'Nota inválida' : 'Sem MS';
         } else if (ev.needsAF && ev.mf !== null) {
           scoreCaption = `MS • MF: ${formatGrade(ev.mf)}`;
         } else if (ev.needsAF && ev.requiredAF) {
           scoreCaption = `AF mín.: ${formatGrade(ev.requiredAF.clamped)}`;
         }
+
+        const evalProgressLabel = isPartial
+          ? ev.partial.missingCount === 1
+            ? `${ev.filledCount}/4 • Falta: ${ev.partial.missingLabels[0]}`
+            : `${ev.filledCount}/4 • Faltam ${ev.partial.missingCount}`
+          : ev.statusCode === 'pending'
+          ? '0/4 • Faltam 4 avaliações'
+          : `${ev.filledCount}/4 avaliações`;
 
         const fieldKeys = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2'];
         const segmentsHtml = fieldKeys
@@ -78,7 +101,7 @@
             <div class="subject-card-meta">
               <div class="eval-progress">
                 <div class="eval-segments" aria-hidden="true">${segmentsHtml}</div>
-                <span class="eval-progress-text">${ev.filledCount}/4 avaliações</span>
+                <span class="eval-progress-text">${escapeHtml(evalProgressLabel)}</span>
               </div>
               <span class="subject-card-arrow">
                 <span>Abrir</span>
@@ -218,17 +241,23 @@
             <div class="hero-label">Média Semestral (MS)</div>
             <div class="hero-score-row">
               <div class="hero-score hero-score--${ev.statusCode}" id="out-ms-score">
-                ${ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel}
+                ${ev.ms !== null ? formatGrade(ev.ms) : ev.partial ? formatGrade(ev.partial.msParcial) : ev.statusShortLabel}
               </div>
+              <span class="partial-pill" id="out-ms-partial-tag" hidden>parcial</span>
               <span class="exact-note exact-note--hero" id="out-ms-exact" hidden></span>
             </div>
             <div class="hero-subline" id="out-ms-subline"></div>
+            <div class="missing-strip" id="out-missing-strip" hidden>
+              <span class="missing-strip-dot" aria-hidden="true"></span>
+              <span id="out-missing-text"></span>
+            </div>
           </div>
           <div id="out-status-badge"></div>
         </div>
 
         <div class="meter-block" aria-label="Progresso da média de 0 a 10">
           <div class="meter-track">
+            <div class="meter-max" id="out-meter-max" style="width: 0%;"></div>
             <div class="meter-fill" id="out-meter-fill" style="width: 0%;"></div>
             <div class="meter-tick meter-tick--3" title="Mínimo para Avaliação Final (3,0)"></div>
             <div class="meter-tick meter-tick--7" title="Aprovação direta (7,0)"></div>
@@ -424,6 +453,14 @@
             <span class="result-row-label">Situação semestral</span>
             <span class="result-row-value" id="out-res-status">—</span>
           </div>
+          <div class="result-row" id="row-res-missing" hidden>
+            <span class="result-row-label" id="out-res-missing-label">Faltam notas</span>
+            <span class="result-row-value" id="out-res-missing">—</span>
+          </div>
+          <div class="result-row" id="row-res-max" hidden>
+            <span class="result-row-label">MS máxima possível</span>
+            <span class="result-row-value" id="out-res-max">—</span>
+          </div>
           <div class="result-row" id="row-res-mf" hidden>
             <span class="result-row-label">Média Final após AF (MF)</span>
             <span class="result-row-value" id="out-res-mf">—</span>
@@ -466,10 +503,17 @@
    */
   function updateSubjectDetailOutputs(subject) {
     const { escapeHtml } = Pondera.Components;
-    const { evaluateSubject, formatGrade, formatExactGrade, differsFromRounded } = Pondera.Math;
+    const {
+      evaluateSubject,
+      formatGrade,
+      formatExactGrade,
+      formatMissingList,
+      differsFromRounded
+    } = Pondera.Math;
     const icons = Pondera.Icons;
 
     const ev = evaluateSubject(subject.grades);
+    const isPartial = ev.statusCode === 'partial' && Boolean(ev.partial);
 
     // 1. Erros e estado visual dos inputs
     const allFields = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2', 'af'];
@@ -504,21 +548,43 @@
       n2ExactEl.textContent = showN2Exact ? `(Exato: ${formatExactGrade(ev.n2Exact)})` : '';
     }
 
-    // 3. Hero MS & Badge
+    // 3. Hero MS, rótulo parcial, faltantes & Badge
     const msScoreEl = document.getElementById('out-ms-score');
+    const msPartialTagEl = document.getElementById('out-ms-partial-tag');
     const msExactEl = document.getElementById('out-ms-exact');
     const msSublineEl = document.getElementById('out-ms-subline');
+    const missingStripEl = document.getElementById('out-missing-strip');
+    const missingTextEl = document.getElementById('out-missing-text');
     const statusBadgeEl = document.getElementById('out-status-badge');
 
+    const visualStatusCode = isPartial ? ev.partial.situacaoParcialCode : ev.statusCode;
+
     if (msScoreEl) {
-      msScoreEl.textContent = ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel;
-      msScoreEl.className = `hero-score hero-score--${ev.statusCode}`;
+      const displayedMs =
+        ev.ms !== null
+          ? formatGrade(ev.ms)
+          : isPartial
+          ? formatGrade(ev.partial.msParcial)
+          : ev.statusShortLabel;
+      msScoreEl.textContent = displayedMs;
+      msScoreEl.className = `hero-score hero-score--${visualStatusCode}`;
+    }
+
+    if (msPartialTagEl) {
+      msPartialTagEl.hidden = !isPartial;
     }
 
     if (msExactEl) {
-      const showMsExact = ev.msExact !== null && ev.ms !== null && differsFromRounded(ev.msExact, ev.ms);
-      msExactEl.hidden = !showMsExact;
-      msExactEl.textContent = showMsExact ? `Exato: ${formatExactGrade(ev.msExact)}` : '';
+      if (ev.msExact !== null && ev.ms !== null && differsFromRounded(ev.msExact, ev.ms)) {
+        msExactEl.hidden = false;
+        msExactEl.textContent = `Exato: ${formatExactGrade(ev.msExact)}`;
+      } else if (isPartial && differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)) {
+        msExactEl.hidden = false;
+        msExactEl.textContent = `Exato: ${formatExactGrade(ev.partial.msParcialExact)}`;
+      } else {
+        msExactEl.hidden = true;
+        msExactEl.textContent = '';
+      }
     }
 
     if (msSublineEl) {
@@ -528,8 +594,9 @@
         msSublineEl.textContent = 'Média arredondada entre 3,0 e 6,9 — Avaliação Final necessária.';
       } else if (ev.statusCode === 'failed') {
         msSublineEl.textContent = 'Média arredondada inferior a 3,0 — reprovação direta.';
-      } else if (ev.statusCode === 'partial') {
-        msSublineEl.textContent = `${ev.filledCount} de 4 avaliações preenchidas (cálculo parcial).`;
+      } else if (isPartial) {
+        const suffix = ev.partial.missingCount === 1 ? 'sem a nota restante' : 'sem as notas restantes';
+        msSublineEl.textContent = `${ev.filledCount} de 4 avaliações · prévia ao vivo (${suffix}).`;
       } else if (ev.statusCode === 'invalid') {
         msSublineEl.textContent = 'Revise os campos com notas inválidas (0 a 10).';
       } else {
@@ -537,21 +604,40 @@
       }
     }
 
+    if (missingStripEl && missingTextEl) {
+      if (isPartial) {
+        missingStripEl.hidden = false;
+        missingTextEl.textContent = ev.partial.missingLine;
+      } else if (ev.statusCode === 'pending') {
+        missingStripEl.hidden = false;
+        missingTextEl.textContent = `Faltam as 4 avaliações: ${formatMissingList(ev.missingLabels)}`;
+      } else {
+        missingStripEl.hidden = true;
+        missingTextEl.textContent = '';
+      }
+    }
+
     if (statusBadgeEl) {
       statusBadgeEl.innerHTML = `
-        <span class="status-badge status-badge--${ev.statusCode}">
+        <span class="status-badge status-badge--${visualStatusCode}">
           <span class="status-dot"></span>
           ${escapeHtml(ev.statusLabel)}
         </span>
       `;
     }
 
-    // 4. Barra de progresso 0 a 10
+    // 4. Barra de progresso 0 a 10 (com teto msMaxima discreto quando parcial)
     const meterFillEl = document.getElementById('out-meter-fill');
+    const meterMaxEl = document.getElementById('out-meter-max');
     if (meterFillEl) {
-      const pct = ev.ms !== null ? Math.max(0, Math.min(100, (ev.ms / 10) * 100)) : 0;
+      const scoreForBar = ev.ms !== null ? ev.ms : isPartial ? ev.partial.msParcial : null;
+      const pct = scoreForBar !== null ? Math.max(0, Math.min(100, (scoreForBar / 10) * 100)) : 0;
       meterFillEl.style.width = `${pct.toFixed(1)}%`;
-      meterFillEl.className = `meter-fill meter-fill--${ev.statusCode}`;
+      meterFillEl.className = `meter-fill meter-fill--${visualStatusCode}`;
+    }
+    if (meterMaxEl) {
+      const maxPct = isPartial ? Math.max(0, Math.min(100, (ev.partial.msMaxima / 10) * 100)) : 0;
+      meterMaxEl.style.width = `${maxPct.toFixed(1)}%`;
     }
 
     // 5. Caixa de orientação / quanto falta
@@ -595,20 +681,20 @@
       }
     }
 
-    // 6. Seção Avaliação Final (SOMENTE quando 3,0 <= MS < 7,0)
+    // 6. Seção Avaliação Final (SOMENTE quando 4 notas válidas e 3,0 <= MS < 7,0)
     const afSection = document.getElementById('section-af');
     if (afSection) {
+      const reqLabel = document.getElementById('out-af-req-label');
+      const reqFormula = document.getElementById('out-af-req-formula');
+      const reqVal = document.getElementById('out-af-req-value');
+      const mfVal = document.getElementById('out-mf-value');
+      const mfExactEl = document.getElementById('out-mf-exact');
+      const mfFormula = document.getElementById('out-mf-formula');
+      const afBadge = document.getElementById('out-af-final-badge');
+
       afSection.hidden = !ev.needsAF;
 
       if (ev.needsAF && ev.requiredAF) {
-        const reqLabel = document.getElementById('out-af-req-label');
-        const reqFormula = document.getElementById('out-af-req-formula');
-        const reqVal = document.getElementById('out-af-req-value');
-        const mfVal = document.getElementById('out-mf-value');
-        const mfExactEl = document.getElementById('out-mf-exact');
-        const mfFormula = document.getElementById('out-mf-formula');
-        const afBadge = document.getElementById('out-af-final-badge');
-
         if (reqLabel) {
           reqLabel.textContent = ev.requiredAF.possible
             ? 'Nota mínima necessária na AF'
@@ -656,12 +742,31 @@
             </span>
           `;
         }
+      } else {
+        if (reqLabel) reqLabel.textContent = 'Nota mínima necessária na AF';
+        if (reqFormula) reqFormula.textContent = 'AF necessária = 10,0 − MS';
+        if (reqVal) reqVal.textContent = '—';
+        if (mfVal) {
+          mfVal.textContent = '—';
+          mfVal.style.color = 'var(--text-primary)';
+        }
+        if (mfExactEl) {
+          mfExactEl.hidden = true;
+          mfExactEl.textContent = '';
+        }
+        if (mfFormula) mfFormula.textContent = 'MF = (MS + AF) ÷ 2';
+        if (afBadge) afBadge.innerHTML = '';
       }
     }
 
     // 7. Card Resultado e Fórmula
     const resMs = document.getElementById('out-res-ms');
     const resStatus = document.getElementById('out-res-status');
+    const rowResMissing = document.getElementById('row-res-missing');
+    const resMissingLabel = document.getElementById('out-res-missing-label');
+    const resMissing = document.getElementById('out-res-missing');
+    const rowResMax = document.getElementById('row-res-max');
+    const resMax = document.getElementById('out-res-max');
     const rowResMf = document.getElementById('row-res-mf');
     const resMf = document.getElementById('out-res-mf');
     const formulaEl = document.getElementById('out-formula-text');
@@ -670,19 +775,70 @@
       if (ev.ms !== null) {
         const exactSuffix = differsFromRounded(ev.msExact, ev.ms) ? ` (exato: ${formatExactGrade(ev.msExact)})` : '';
         resMs.textContent = `${formatGrade(ev.ms)}${exactSuffix}`;
+      } else if (isPartial) {
+        const exactPart = differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)
+          ? ` • exato: ${formatExactGrade(ev.partial.msParcialExact)}`
+          : '';
+        resMs.textContent = `${formatGrade(ev.partial.msParcial)} (parcial${exactPart})`;
+      } else if (ev.statusCode === 'invalid') {
+        resMs.textContent = 'Revisar';
       } else {
         resMs.textContent = 'Pendente';
       }
     }
-    if (resStatus) resStatus.textContent = ev.statusLabel;
+
+    if (resStatus) {
+      if (isPartial) {
+        const suffix = ev.partial.missingCount === 1 ? 'sem a nota restante' : 'sem as notas restantes';
+        resStatus.textContent = `${ev.statusLabel} (${suffix})`;
+      } else {
+        resStatus.textContent = ev.statusLabel;
+      }
+    }
+
+    if (rowResMissing && resMissing && resMissingLabel) {
+      if (isPartial) {
+        rowResMissing.hidden = false;
+        resMissingLabel.textContent = ev.partial.missingCount === 1 ? 'Falta' : 'Faltam';
+        resMissing.textContent = formatMissingList(ev.partial.missingLabels);
+      } else if (ev.statusCode === 'pending') {
+        rowResMissing.hidden = false;
+        resMissingLabel.textContent = 'Faltam';
+        resMissing.textContent = '4 avaliações (N1 e N2)';
+      } else {
+        rowResMissing.hidden = true;
+        resMissingLabel.textContent = 'Faltam notas';
+        resMissing.textContent = '';
+      }
+    }
+
+    if (rowResMax && resMax) {
+      if (isPartial) {
+        rowResMax.hidden = false;
+        const maxExactPart = differsFromRounded(ev.partial.msMaximaExact, ev.partial.msMaxima)
+          ? ` (exato: ${formatExactGrade(ev.partial.msMaximaExact)})`
+          : '';
+        resMax.textContent = `${formatGrade(ev.partial.msMaxima)}${maxExactPart}`;
+      } else {
+        rowResMax.hidden = true;
+        resMax.textContent = '';
+      }
+    }
+
     if (formulaEl) formulaEl.textContent = ev.formulaText;
 
     if (rowResMf && resMf) {
-      const showMf = ev.needsAF && ev.mf !== null;
-      rowResMf.hidden = !showMf;
-      if (showMf) {
-        const mfExactSuffix = differsFromRounded(ev.mfExact, ev.mf) ? ` • exato: ${formatExactGrade(ev.mfExact)}` : '';
-        resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel}${mfExactSuffix})`;
+      if (ev.needsAF) {
+        rowResMf.hidden = false;
+        if (ev.mf !== null) {
+          const mfExactSuffix = differsFromRounded(ev.mfExact, ev.mf) ? ` • exato: ${formatExactGrade(ev.mfExact)}` : '';
+          resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel}${mfExactSuffix})`;
+        } else {
+          resMf.textContent = '—';
+        }
+      } else {
+        rowResMf.hidden = true;
+        resMf.textContent = '—';
       }
     }
   }

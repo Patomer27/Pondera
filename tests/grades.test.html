@@ -231,6 +231,75 @@
         assertEqual(restored.subjects[0].grades.n1Av1, '6,95', 'entrada com 2 casas preservada');
       });
 
+      // 15. Parcial 1 (caso real da tela): N1(5,6 / 7,0) e N2(5,0 / vazia)
+      test('Parcial (caso real): N1(5,6/7,0) e N2(5,0/vazia) -> msParcial=4,0 (exato 4,02), AF, falta N2 – AV2, msMaxima=7,0 (7,02), meta 7,0 = 9,8', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '5,0', n2Av2: '' });
+        assertEqual(ev.statusCode, 'partial', 'statusCode');
+        assertEqual(ev.dashboardBucket, 'pending', 'contadores oficiais mantêm como pendente/parcial');
+        assertEqual(ev.needsAF, false, 'seção de digitação da AF não deve abrir enquanto parcial');
+        assertEqual(ev.ms, null, 'MS fechada permanece null');
+        assertEqual(M.formatGrade(ev.partial.msParcial), '4,0', 'msParcial');
+        assertEqual(M.formatExactGrade(ev.partial.msParcialExact), '4,02', 'msParcialExact');
+        assertEqual(ev.partial.situacaoParcialCode, 'final_exam', 'situacaoParcial = AF');
+        assertEqual(JSON.stringify(ev.partial.missingLabels), JSON.stringify(['N2 – AV2']), 'faltando N2 – AV2');
+        assertEqual(M.formatGrade(ev.partial.msMaxima), '7,0', 'msMaxima');
+        assertEqual(M.formatExactGrade(ev.partial.msMaximaExact), '7,02', 'msMaximaExact');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,8', 'meta segura para 7,0');
+      });
+
+      // 16. Parcial 2 (aprovação direta já garantida): N1(10,0 / 10,0) e N2(10,0 / vazia)
+      test('Parcial (aprovação direta garantida): N1(10,0/10,0) e N2(10,0/vazia) -> msParcial=7,0, falta N2 – AV2, garantida mesmo com 0', () => {
+        const ev = M.evaluateSubject({ n1Av1: '10,0', n1Av2: '10,0', n2Av1: '10,0', n2Av2: '' });
+        assertEqual(ev.statusCode, 'partial', 'statusCode');
+        assertEqual(M.formatGrade(ev.partial.msParcial), '7,0', 'msParcial');
+        assertEqual(ev.partial.situacaoParcialCode, 'approved', 'situacaoParcial = approved');
+        assertEqual(ev.partial.directGuaranteed, true, 'aprovação direta garantida');
+        assertEqual(JSON.stringify(ev.partial.missingLabels), JSON.stringify(['N2 – AV2']), 'faltando N2 – AV2');
+        assertEqual(ev.partial.neededForDirect, 0, 'meta 0');
+      });
+
+      // 17. Parcial 3 (somente N1 preenchida): N1(8,0 / 8,0) e N2(vazia / vazia)
+      test('Parcial (somente N1): N1(8,0/8,0) e N2(vazia/vazia) -> msParcial=3,2 (AF), faltam N2 – AV1 e N2 – AV2, meta 7,0 = 6,3', () => {
+        const ev = M.evaluateSubject({ n1Av1: '8,0', n1Av2: '8,0', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.statusCode, 'partial', 'statusCode');
+        assertEqual(M.formatGrade(ev.partial.msParcial), '3,2', 'msParcial');
+        assertEqual(ev.partial.situacaoParcialCode, 'final_exam', 'situacaoParcial = AF');
+        assertEqual(JSON.stringify(ev.partial.missingLabels), JSON.stringify(['N2 – AV1', 'N2 – AV2']), 'faltando N2 – AV1 e N2 – AV2');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '6,3', 'meta segura para 7,0');
+      });
+
+      // 18. Parcial 4 (AF inevitável, mas evita reprovação direta): N1(5,0 / 5,0) e N2(0,0 / vazia)
+      test('Parcial (AF inevitável): N1(5,0/5,0) e N2(0,0/vazia) -> msParcial=2,0 (reprovado direto), msMaxima=5,0 (AF confirmada), meta 3,0 = 3,2', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,0', n1Av2: '5,0', n2Av1: '0,0', n2Av2: '' });
+        assertEqual(ev.statusCode, 'partial', 'statusCode');
+        assertEqual(M.formatGrade(ev.partial.msParcial), '2,0', 'msParcial');
+        assertEqual(ev.partial.situacaoParcialCode, 'failed', 'situacaoParcial = reprovado direto');
+        assertEqual(M.formatGrade(ev.partial.msMaxima), '5,0', 'msMaxima');
+        assertEqual(ev.partial.canPassDirect, false, 'não passa mais direto');
+        assertEqual(ev.partial.canReachAF, true, 'ainda alcança AF');
+        assertEqual(M.formatGrade(ev.partial.neededForAF), '3,2', 'meta segura para 3,0');
+      });
+
+      // 19. Parcial 5 (reprovação direta inevitável): N1(0,0 / vazia) e N2(0,0 / 0,0)
+      test('Parcial (reprovação direta inevitável): N1(0,0/vazia) e N2(0,0/0,0) -> msParcial=0,0, msMaxima=2,0 (reprovação confirmada)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '0,0', n1Av2: '', n2Av1: '0,0', n2Av2: '0,0' });
+        assertEqual(ev.statusCode, 'partial', 'statusCode');
+        assertEqual(M.formatGrade(ev.partial.msParcial), '0,0', 'msParcial');
+        assertEqual(M.formatGrade(ev.partial.msMaxima), '2,0', 'msMaxima');
+        assertEqual(ev.partial.canPassDirect, false, 'não passa direto');
+        assertEqual(ev.partial.canReachAF, false, 'não alcança AF');
+        assertEqual(JSON.stringify(ev.partial.missingLabels), JSON.stringify(['N1 – AV2']), 'faltando N1 – AV2');
+      });
+
+      // 20. Parcial 6 (0 notas preenchidas): mantém Pendente sem msParcial numérica
+      test('0 notas preenchidas: mantém Pendente, sem msParcial numérica e lista as 4 avaliações faltantes', () => {
+        const ev = M.evaluateSubject({ n1Av1: '', n1Av2: '', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.statusCode, 'pending', 'statusCode');
+        assertEqual(ev.ms, null, 'MS null');
+        assertEqual(ev.partial, null, 'sem projeção parcial numérica');
+        assertEqual(ev.missingLabels.length, 4, 'faltam 4 avaliações');
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');

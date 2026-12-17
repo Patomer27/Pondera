@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pondera-cache-v2';
+const CACHE_NAME = 'pondera-cache-v4';
 
 const PRECACHE_ASSETS = [
   './',
