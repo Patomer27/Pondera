@@ -300,6 +300,54 @@
         assertEqual(ev.missingLabels.length, 4, 'faltam 4 avaliações');
       });
 
+      // 21. Meta de etapa 1: N1 (5,6 / vazia) -> 8,3 em N1 – AV2 (exato 8,4)
+      test('Meta da etapa N1 (5,6 / vazia): 8,3 em N1 – AV2 (6,95 -> 7,0) e exato 8,4; meta geral MS 7,3', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.stageTargets.n1.missingLabel, 'N1 – AV2', 'missingLabel');
+        assertEqual(ev.stageTargets.n1.possible, true, 'atingível');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaArred), '8,3', 'metaArred');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaExata), '8,4', 'metaExata');
+        assertEqual(ev.stageTargets.n2, null, 'N2 vazia não exibe meta');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '7,3', 'meta geral MS nas 3 restantes');
+      });
+
+      // 22. Meta de etapa 2: N1 (8,0 / vazia) -> 5,9 em N1 – AV2 (exato 6,0)
+      test('Meta da etapa N1 (8,0 / vazia): 5,9 em N1 – AV2 (exato 6,0)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '8,0', n1Av2: '', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.stageTargets.n1.possible, true, 'atingível');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaArred), '5,9', 'metaArred');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaExata), '6,0', 'metaExata');
+      });
+
+      // 23. Meta de etapa 3: N1 (3,0 / vazia) -> impossível atingir 7,0 (maxEtapa = 6,5)
+      test('Meta da etapa N1 (3,0 / vazia): impossível atingir 7,0 na N1 (maxEtapa = 6,5)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '3,0', n1Av2: '', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.stageTargets.n1.possible, false, 'impossível');
+        assertEqual(ev.stageTargets.n1.metaArred, null, 'metaArred null');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.maxEtapa), '6,5', 'maxEtapa');
+      });
+
+      // 24. Meta de etapa 4: N1 (5,6 / 7,0) + N2 (5,0 / vazia) -> N2 = 8,9 (exato 9,0), coexistindo com MS = 9,8
+      test('Meta da etapa N2 (5,0 / vazia) com N1 fechada (5,6 / 7,0): N2 = 8,9 (exato 9,0) coexistindo com MS = 9,8', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '5,0', n2Av2: '' });
+        assertEqual(ev.stageTargets.n1, null, 'N1 fechada não exibe meta');
+        assertEqual(ev.stageTargets.n2.missingLabel, 'N2 – AV2', 'missingLabel N2');
+        assertEqual(ev.stageTargets.n2.possible, true, 'atingível');
+        assertEqual(M.formatGrade(ev.stageTargets.n2.metaArred), '8,9', 'metaArred N2');
+        assertEqual(M.formatGrade(ev.stageTargets.n2.metaExata), '9,0', 'metaExata N2');
+        assertEqual(M.formatGrade(ev.partial.neededForDirect), '9,8', 'meta geral MS coexistente');
+      });
+
+      // 25. Meta de etapa 5 (ordem invertida): N1 (vazia / 5,6) -> 8,3 em N1 – AV1
+      test('Meta da etapa N1 invertida (vazia / 5,6): 8,3 em N1 – AV1 (exato 8,4)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '', n1Av2: '5,6', n2Av1: '', n2Av2: '' });
+        assertEqual(ev.stageTargets.n1.missingExam, 'AV1', 'missingExam');
+        assertEqual(ev.stageTargets.n1.missingLabel, 'N1 – AV1', 'missingLabel');
+        assertEqual(ev.stageTargets.n1.possible, true, 'atingível');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaArred), '8,3', 'metaArred');
+        assertEqual(M.formatGrade(ev.stageTargets.n1.metaExata), '8,4', 'metaExata');
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');

@@ -245,6 +245,61 @@
   }
 
   /**
+   * Calcula a meta para fechar uma etapa (N1 ou N2) com média 7,0 quando exatamente
+   * 1 das 2 provas da etapa está preenchida e válida (funciona tanto se faltar AV2 quanto AV1).
+   * Retorna null quando a etapa tem 0 ou 2 provas preenchidas ou algum campo inválido.
+   */
+  function calculateStageTarget(stageName, av1, av2, av1Error, av2Error) {
+    if (av1Error || av2Error) return null;
+    const hasAv1 = av1 !== null;
+    const hasAv2 = av2 !== null;
+    if (hasAv1 === hasAv2) return null;
+
+    const existingGrade = hasAv1 ? av1 : av2;
+    const missingExam = hasAv1 ? 'AV2' : 'AV1';
+    const missingLabel = `${stageName} – ${missingExam}`;
+
+    const rawArred = (2 * TARGET_DIRECT_EXACT) - existingGrade; // 2 * 6,95 - notaExistente
+    const rawExata = (2 * APPROVAL_THRESHOLD) - existingGrade;  // 2 * 7,00 - notaExistente
+
+    const metaArredRaw = Math.ceil(rawArred * 10 - 1e-9) / 10;
+    const metaExataRaw = Math.ceil(rawExata * 10 - 1e-9) / 10;
+
+    const possible = metaArredRaw <= MAX_GRADE;
+    const metaArred = possible ? normalizeFloat(Math.max(0, metaArredRaw)) : null;
+    const metaExata = metaExataRaw <= MAX_GRADE ? normalizeFloat(Math.max(0, metaExataRaw)) : null;
+
+    const maxEtapaExact = calculateStageAverage(existingGrade, MAX_GRADE);
+    const maxEtapa = roundHalfUp1(maxEtapaExact);
+
+    let message = '';
+    let shortLabel = '';
+    if (possible) {
+      const hasDistinctExact = metaExata !== null && Math.abs(metaExata - metaArred) > 1e-6;
+      const exactNote = hasDistinctExact ? ` (exato: ${formatGrade(metaExata)})` : '';
+      message = `Para fechar ${stageName} com 7,0: tire ${formatGrade(metaArred)} em ${missingLabel}${exactNote}.`;
+      shortLabel = `Meta para 7,0: ${formatGrade(metaArred)} em ${missingExam}${exactNote}`;
+    } else {
+      message = `${stageName}: mesmo com 10,0 em ${missingLabel}, a média máxima é ${formatGrade(maxEtapa)}.`;
+      shortLabel = `Máx. possível na ${stageName}: ${formatGrade(maxEtapa)} (abaixo de 7,0)`;
+    }
+
+    return {
+      stage: stageName,
+      missingExam,
+      missingLabel,
+      existingGrade,
+      possible,
+      metaArred,
+      metaExata,
+      maxEtapa,
+      maxEtapaExact,
+      message,
+      shortLabel
+    };
+  }
+
+  /**
    * Calcula a projeção ao vivo para disciplinas com 1, 2 ou 3 notas preenchidas.
    * NÃO altera os campos nem grava 0; substitui campos vazios por 0 (msParcial) e 10 (msMaxima)
    * exclusivamente para a prévia matemática.
@@ -492,6 +547,12 @@
         ? calculatePartialProjection(values)
         : null;
 
+    // Meta dentro da própria etapa (N1 e/ou N2 = 7,0) quando exatamente 1 de 2 provas preenchida
+    const stageTargets = {
+      n1: calculateStageTarget('N1', values.n1Av1, values.n1Av2, errors.n1Av1, errors.n1Av2),
+      n2: calculateStageTarget('N2', values.n2Av1, values.n2Av2, errors.n2Av1, errors.n2Av2)
+    };
+
     // Determinação da situação acadêmica semestral
     let statusCode = 'pending'; // 'pending' | 'partial' | 'invalid' | 'approved' | 'final_exam' | 'failed'
     let statusLabel = 'Pendente';
@@ -611,6 +672,7 @@
       n2,
       ms,
       partial,
+      stageTargets,
       statusCode,
       statusLabel,
       statusShortLabel,
@@ -676,6 +738,7 @@
     calculateRequiredAF,
     calculateFinalAverage,
     calculateSafeTargetGrade,
+    calculateStageTarget,
     calculatePartialProjection,
     calculateMissingGuidance,
     evaluateSubject,

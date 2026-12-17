@@ -324,6 +324,7 @@
             <div class="field-error" id="err-n1Av2"></div>
           </div>
         </div>
+        <div class="stage-target-hint" id="out-n1-stage-target" hidden></div>
       </section>
 
       <!-- Card: Etapa N2 — Peso 3 -->
@@ -377,6 +378,7 @@
             <div class="field-error" id="err-n2Av2"></div>
           </div>
         </div>
+        <div class="stage-target-hint" id="out-n2-stage-target" hidden></div>
       </section>
 
       <!-- Card Condicional: Avaliação Final (AF) — somente quando 3,0 <= MS < 7,0 -->
@@ -384,11 +386,11 @@
         <div class="card-head">
           <div class="card-title-group">
             <h2 class="card-title">Avaliação Final (AF)</h2>
-            <span class="status-badge status-badge--final_exam">Necessária</span>
+            <span class="status-badge status-badge--final_exam" id="out-af-section-badge">Necessária</span>
           </div>
         </div>
 
-        <div class="af-required-banner">
+        <div class="af-required-banner" id="out-af-required-banner">
           <div>
             <div class="af-required-label" id="out-af-req-label">Nota mínima necessária na AF</div>
             <div class="af-required-formula" id="out-af-req-formula">AF necessária = 10 − MS</div>
@@ -548,7 +550,29 @@
       n2ExactEl.textContent = showN2Exact ? `(Exato: ${formatExactGrade(ev.n2Exact)})` : '';
     }
 
-    // 3. Hero MS, rótulo parcial, faltantes & Badge
+    // Metas discretas dentro dos próprios cards Etapa N1 e Etapa N2
+    const n1StageTargetEl = document.getElementById('out-n1-stage-target');
+    const n2StageTargetEl = document.getElementById('out-n2-stage-target');
+    if (n1StageTargetEl) {
+      if (ev.stageTargets && ev.stageTargets.n1) {
+        n1StageTargetEl.hidden = false;
+        n1StageTargetEl.textContent = ev.stageTargets.n1.shortLabel;
+      } else {
+        n1StageTargetEl.hidden = true;
+        n1StageTargetEl.textContent = '';
+      }
+    }
+    if (n2StageTargetEl) {
+      if (ev.stageTargets && ev.stageTargets.n2) {
+        n2StageTargetEl.hidden = false;
+        n2StageTargetEl.textContent = ev.stageTargets.n2.shortLabel;
+      } else {
+        n2StageTargetEl.hidden = true;
+        n2StageTargetEl.textContent = '';
+      }
+    }
+
+    // 3. Hero MS, rótulo parcial, faltantes & Badge (reflete resultado concluído da AF sem confundir MS com MF)
     const msScoreEl = document.getElementById('out-ms-score');
     const msPartialTagEl = document.getElementById('out-ms-partial-tag');
     const msExactEl = document.getElementById('out-ms-exact');
@@ -557,7 +581,21 @@
     const missingTextEl = document.getElementById('out-missing-text');
     const statusBadgeEl = document.getElementById('out-status-badge');
 
-    const visualStatusCode = isPartial ? ev.partial.situacaoParcialCode : ev.statusCode;
+    const afApproved = ev.needsAF && ev.finalStatusCode === 'approved_af';
+    const afFailed = ev.needsAF && ev.finalStatusCode === 'failed_af';
+
+    let visualStatusCode = ev.statusCode;
+    let heroBadgeLabel = ev.statusLabel;
+    if (isPartial) {
+      visualStatusCode = ev.partial.situacaoParcialCode;
+      heroBadgeLabel = ev.statusLabel;
+    } else if (afApproved) {
+      visualStatusCode = 'approved';
+      heroBadgeLabel = 'Aprovado na AF';
+    } else if (afFailed) {
+      visualStatusCode = 'failed';
+      heroBadgeLabel = 'Reprovado na AF';
+    }
 
     if (msScoreEl) {
       const displayedMs =
@@ -590,6 +628,10 @@
     if (msSublineEl) {
       if (ev.statusCode === 'approved') {
         msSublineEl.textContent = 'Média arredondada igual ou superior a 7,0 — aprovação direta.';
+      } else if (afApproved) {
+        msSublineEl.textContent = `MS ${formatGrade(ev.ms)} levou à AF • Aprovado com MF ${formatGrade(ev.mf)}.`;
+      } else if (afFailed) {
+        msSublineEl.textContent = `MS ${formatGrade(ev.ms)} levou à AF • Reprovado com MF ${formatGrade(ev.mf)}.`;
       } else if (ev.statusCode === 'final_exam') {
         msSublineEl.textContent = 'Média arredondada entre 3,0 e 6,9 — Avaliação Final necessária.';
       } else if (ev.statusCode === 'failed') {
@@ -621,7 +663,7 @@
       statusBadgeEl.innerHTML = `
         <span class="status-badge status-badge--${visualStatusCode}">
           <span class="status-dot"></span>
-          ${escapeHtml(ev.statusLabel)}
+          ${escapeHtml(heroBadgeLabel)}
         </span>
       `;
     }
@@ -640,9 +682,19 @@
       meterMaxEl.style.width = `${maxPct.toFixed(1)}%`;
     }
 
-    // 5. Caixa de orientação / quanto falta
+    // 5. Caixa de orientação / metas por etapa (N1/N2 = 7,0) e resultado da AF
     const guidanceSlot = document.getElementById('out-guidance-slot');
     if (guidanceSlot) {
+      const activeStageMessages = [];
+      if (ev.stageTargets && ev.stageTargets.n1) activeStageMessages.push(ev.stageTargets.n1.message);
+      if (ev.stageTargets && ev.stageTargets.n2) activeStageMessages.push(ev.stageTargets.n2.message);
+      const stageListHtml =
+        activeStageMessages.length > 0
+          ? `<div class="guidance-stage-list" id="out-guidance-stage-list">${activeStageMessages
+              .map((msg) => `<div class="guidance-stage-item">${escapeHtml(msg)}</div>`)
+              .join('')}</div>`
+          : '';
+
       if (ev.guidance) {
         let boxClass = 'guidance-box';
         let icon = icons.info;
@@ -659,7 +711,10 @@
         guidanceSlot.innerHTML = `
           <div class="${boxClass}">
             ${icon}
-            <span>${escapeHtml(ev.guidance.message)}</span>
+            <div class="guidance-content">
+              <span>${escapeHtml(ev.guidance.message)}</span>
+              ${stageListHtml}
+            </div>
           </div>
         `;
       } else if (ev.statusCode === 'approved') {
@@ -667,6 +722,20 @@
           <div class="guidance-box guidance-box--success">
             ${icons.checkCircle}
             <span>Parabéns! Você atingiu MS ${formatGrade(ev.ms)} e foi aprovado diretamente sem necessidade de Avaliação Final.</span>
+          </div>
+        `;
+      } else if (afApproved) {
+        guidanceSlot.innerHTML = `
+          <div class="guidance-box guidance-box--success">
+            ${icons.checkCircle}
+            <span>Aprovado na Avaliação Final! MS ${formatGrade(ev.ms)} + AF ${formatGrade(ev.values.af)} → Média Final (MF) ${formatGrade(ev.mf)}.</span>
+          </div>
+        `;
+      } else if (afFailed) {
+        guidanceSlot.innerHTML = `
+          <div class="guidance-box guidance-box--error">
+            ${icons.alert}
+            <span>Reprovado na Avaliação Final. MS ${formatGrade(ev.ms)} + AF ${formatGrade(ev.values.af)} → Média Final (MF) ${formatGrade(ev.mf)} (mínimo 5,0).</span>
           </div>
         `;
       } else if (ev.statusCode === 'failed') {
@@ -684,6 +753,8 @@
     // 6. Seção Avaliação Final (SOMENTE quando 4 notas válidas e 3,0 <= MS < 7,0)
     const afSection = document.getElementById('section-af');
     if (afSection) {
+      const afSectionBadge = document.getElementById('out-af-section-badge');
+      const afRequiredBanner = document.getElementById('out-af-required-banner');
       const reqLabel = document.getElementById('out-af-req-label');
       const reqFormula = document.getElementById('out-af-req-formula');
       const reqVal = document.getElementById('out-af-req-value');
@@ -695,6 +766,30 @@
       afSection.hidden = !ev.needsAF;
 
       if (ev.needsAF && ev.requiredAF) {
+        // Sincroniza tema visual da seção de AF (verde aprovado / vermelho reprovado / amarelo pendente)
+        if (afApproved) {
+          afSection.className = 'card card--af-approved';
+          if (afRequiredBanner) afRequiredBanner.className = 'af-required-banner af-required-banner--approved';
+          if (afSectionBadge) {
+            afSectionBadge.className = 'status-badge status-badge--approved';
+            afSectionBadge.textContent = 'Aprovado';
+          }
+        } else if (afFailed) {
+          afSection.className = 'card card--af-failed';
+          if (afRequiredBanner) afRequiredBanner.className = 'af-required-banner af-required-banner--failed';
+          if (afSectionBadge) {
+            afSectionBadge.className = 'status-badge status-badge--failed';
+            afSectionBadge.textContent = 'Reprovado';
+          }
+        } else {
+          afSection.className = 'card card--af';
+          if (afRequiredBanner) afRequiredBanner.className = 'af-required-banner';
+          if (afSectionBadge) {
+            afSectionBadge.className = 'status-badge status-badge--final_exam';
+            afSectionBadge.textContent = 'Necessária';
+          }
+        }
+
         if (reqLabel) {
           reqLabel.textContent = ev.requiredAF.possible
             ? 'Nota mínima necessária na AF'
@@ -711,12 +806,11 @@
 
         if (mfVal) {
           mfVal.textContent = formatGrade(ev.mf);
-          mfVal.style.color =
-            ev.finalStatusCode === 'approved_af'
-              ? 'var(--status-approved)'
-              : ev.finalStatusCode === 'failed_af'
-              ? 'var(--status-failed)'
-              : 'var(--text-primary)';
+          mfVal.style.color = afApproved
+            ? 'var(--status-approved)'
+            : afFailed
+            ? 'var(--status-failed)'
+            : 'var(--text-primary)';
         }
 
         if (mfExactEl) {
@@ -731,8 +825,8 @@
 
         if (afBadge) {
           let cls = 'pending';
-          if (ev.finalStatusCode === 'approved_af') cls = 'approved';
-          else if (ev.finalStatusCode === 'failed_af' || ev.finalStatusCode === 'invalid_af') cls = 'failed';
+          if (afApproved) cls = 'approved';
+          else if (afFailed || ev.finalStatusCode === 'invalid_af') cls = 'failed';
           else if (ev.finalStatusCode === 'waiting') cls = 'final_exam';
 
           afBadge.innerHTML = `
@@ -743,6 +837,12 @@
           `;
         }
       } else {
+        afSection.className = 'card card--af';
+        if (afRequiredBanner) afRequiredBanner.className = 'af-required-banner';
+        if (afSectionBadge) {
+          afSectionBadge.className = 'status-badge status-badge--final_exam';
+          afSectionBadge.textContent = 'Necessária';
+        }
         if (reqLabel) reqLabel.textContent = 'Nota mínima necessária na AF';
         if (reqFormula) reqFormula.textContent = 'AF necessária = 10,0 − MS';
         if (reqVal) reqVal.textContent = '—';
