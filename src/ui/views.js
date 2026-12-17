@@ -1,0 +1,651 @@
+/**
+ * Pondera — Renderizadores de Telas (Minhas Disciplinas e Tela Individual da Disciplina)
+ */
+(function (global) {
+  'use strict';
+
+  const Pondera = (global.Pondera = global.Pondera || {});
+
+  function getCardBadgeMeta(evaluation) {
+    // Se já fez a AF e tem MF, reflete o resultado final claramente sem confundir MS com MF
+    if (evaluation.needsAF && evaluation.finalStatusCode === 'approved_af') {
+      return { badgeClass: 'approved', label: 'Aprovado na AF' };
+    }
+    if (evaluation.needsAF && evaluation.finalStatusCode === 'failed_af') {
+      return { badgeClass: 'failed', label: 'Reprovado na AF' };
+    }
+    return {
+      badgeClass: evaluation.statusCode,
+      label: evaluation.statusShortLabel
+    };
+  }
+
+  /**
+   * Renderiza a tela principal "Minhas Disciplinas"
+   */
+  function renderDashboard(state) {
+    const { escapeHtml } = Pondera.Components;
+    const { evaluateSubject, summarizeSubjects, formatGrade } = Pondera.Math;
+    const icons = Pondera.Icons;
+
+    const activePeriod =
+      state.periods.find((p) => p.id === state.activePeriodId) || state.periods[0];
+    const periodSubjects = state.subjects.filter((s) => s.periodId === activePeriod.id);
+    const summary = summarizeSubjects(periodSubjects);
+
+    const cardsHtml = periodSubjects
+      .map((subject) => {
+        const ev = evaluateSubject(subject.grades);
+        const badge = getCardBadgeMeta(ev);
+
+        const scoreDisplay = ev.ms !== null ? formatGrade(ev.ms) : '—';
+        let scoreCaption = 'Média semestral';
+        if (ev.ms === null) {
+          scoreCaption = ev.statusCode === 'invalid' ? 'Nota inválida' : 'Sem MS';
+        } else if (ev.needsAF && ev.mf !== null) {
+          scoreCaption = `MS • MF: ${formatGrade(ev.mf)}`;
+        } else if (ev.needsAF && ev.requiredAF) {
+          scoreCaption = `AF mín.: ${formatGrade(ev.requiredAF.clamped)}`;
+        }
+
+        const fieldKeys = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2'];
+        const segmentsHtml = fieldKeys
+          .map((key) => {
+            if (ev.errors[key]) return '<span class="eval-segment is-invalid"></span>';
+            if (ev.values[key] !== null) return '<span class="eval-segment is-filled"></span>';
+            return '<span class="eval-segment"></span>';
+          })
+          .join('');
+
+        return `
+          <button type="button" class="subject-card" data-open-subject="${escapeHtml(subject.id)}">
+            <div class="subject-card-top">
+              <div class="subject-card-title-wrap">
+                <h3 class="subject-card-name">${escapeHtml(subject.name)}</h3>
+                <div class="subject-card-badges">
+                  <span class="status-badge status-badge--${badge.badgeClass}">
+                    <span class="status-dot"></span>
+                    ${escapeHtml(badge.label)}
+                  </span>
+                </div>
+              </div>
+              <div class="subject-card-score">
+                <span class="subject-score-num subject-score-num--${badge.badgeClass}">${scoreDisplay}</span>
+                <span class="subject-score-caption">${escapeHtml(scoreCaption)}</span>
+              </div>
+            </div>
+
+            <div class="subject-card-meta">
+              <div class="eval-progress">
+                <div class="eval-segments" aria-hidden="true">${segmentsHtml}</div>
+                <span class="eval-progress-text">${ev.filledCount}/4 avaliações</span>
+              </div>
+              <span class="subject-card-arrow">
+                <span>Abrir</span>
+                ${icons.chevronRight}
+              </span>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+
+    const listBodyHtml =
+      periodSubjects.length > 0
+        ? `<div class="subject-list">${cardsHtml}</div>`
+        : `
+          <div class="empty-state">
+            <div class="empty-state-icon">${icons.book}</div>
+            <h3>Nenhuma disciplina cadastrada</h3>
+            <p>
+              Adicione suas matérias de <strong>${escapeHtml(activePeriod.name)}</strong> para calcular automaticamente N1, N2, Média Semestral e Avaliação Final.
+            </p>
+            <div class="empty-state-actions">
+              <button type="button" class="btn btn-primary" data-add-subject>
+                ${icons.plus}
+                <span>Adicionar disciplina</span>
+              </button>
+            </div>
+          </div>
+        `;
+
+    const pendingNote =
+      summary.pending > 0
+        ? `<span class="section-subtitle">${summary.pending} ${summary.pending === 1 ? 'pendente' : 'pendentes'}</span>`
+        : '';
+
+    return `
+      <section aria-label="Período letivo atual">
+        <div class="period-bar">
+          <button type="button" class="period-selector-btn" id="btn-period-picker" aria-label="Trocar período letivo">
+            ${icons.calendar}
+            <span class="period-selector-label">${escapeHtml(activePeriod.name)}</span>
+            <span class="period-selector-chevron">${icons.chevronDown}</span>
+          </button>
+          <span class="period-count-pill">${state.periods.length} ${state.periods.length === 1 ? 'período' : 'períodos'}</span>
+        </div>
+      </section>
+
+      <section aria-label="Resumo acadêmico">
+        <div class="summary-grid">
+          <div class="summary-card summary-card--total">
+            <span class="summary-value">${summary.total}</span>
+            <span class="summary-label">Disciplinas</span>
+          </div>
+          <div class="summary-card summary-card--approved">
+            <span class="summary-value">${summary.approved}</span>
+            <span class="summary-label">Aprovadas</span>
+          </div>
+          <div class="summary-card summary-card--af">
+            <span class="summary-value">${summary.finalExam}</span>
+            <span class="summary-label">Em AF</span>
+          </div>
+          <div class="summary-card summary-card--failed">
+            <span class="summary-value">${summary.failed}</span>
+            <span class="summary-label">Reprovadas</span>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="Lista de disciplinas">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Minhas Disciplinas</h1>
+            ${pendingNote}
+          </div>
+          ${
+            periodSubjects.length > 0
+              ? `<button type="button" class="btn btn-primary btn-sm" data-add-subject>${icons.plus}<span>Nova</span></button>`
+              : ''
+          }
+        </div>
+        ${listBodyHtml}
+      </section>
+
+      ${
+        periodSubjects.length > 0
+          ? `
+            <div class="fab-wrap">
+              <button type="button" class="fab-btn" data-add-subject aria-label="Adicionar nova disciplina">
+                ${icons.plus}
+                <span>Disciplina</span>
+              </button>
+            </div>
+          `
+          : ''
+      }
+    `;
+  }
+
+  /**
+   * Renderiza a tela individual da disciplina (com campos reativos que preservam o foco).
+   */
+  function renderSubjectDetail(state, subject) {
+    const { escapeHtml } = Pondera.Components;
+    const { evaluateSubject, formatGrade } = Pondera.Math;
+    const icons = Pondera.Icons;
+
+    const period = state.periods.find((p) => p.id === subject.periodId);
+    const ev = evaluateSubject(subject.grades);
+
+    return `
+      <div class="detail-topbar">
+        <button type="button" class="back-btn" id="btn-back-dashboard">
+          ${icons.arrowLeft}
+          <span>Minhas Disciplinas</span>
+        </button>
+        <div class="detail-header-tools">
+          <button type="button" class="icon-btn" id="btn-edit-subject-name" title="Editar nome da disciplina" aria-label="Editar nome da disciplina">
+            ${icons.edit}
+          </button>
+          <button type="button" class="icon-btn icon-btn-danger" id="btn-delete-subject-top" title="Excluir disciplina" aria-label="Excluir disciplina">
+            ${icons.trash}
+          </button>
+        </div>
+      </div>
+
+      <div class="detail-subject-header">
+        <div class="detail-subject-title-block">
+          ${period ? `<div class="detail-period-tag">${escapeHtml(period.name)}</div>` : ''}
+          <h1 class="detail-subject-name" id="detail-subject-name">${escapeHtml(subject.name)}</h1>
+        </div>
+      </div>
+
+      <!-- Card: Resumo da Média Semestral -->
+      <section class="card card--highlight" aria-label="Resumo da média semestral">
+        <div class="hero-top">
+          <div>
+            <div class="hero-label">Média Semestral (MS)</div>
+            <div class="hero-score hero-score--${ev.statusCode}" id="out-ms-score">
+              ${ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel}
+            </div>
+            <div class="hero-subline" id="out-ms-subline"></div>
+          </div>
+          <div id="out-status-badge"></div>
+        </div>
+
+        <div class="meter-block" aria-label="Progresso da média de 0 a 10">
+          <div class="meter-track">
+            <div class="meter-fill" id="out-meter-fill" style="width: 0%;"></div>
+            <div class="meter-tick meter-tick--3" title="Mínimo para Avaliação Final (3,0)"></div>
+            <div class="meter-tick meter-tick--7" title="Aprovação direta (7,0)"></div>
+          </div>
+          <div class="meter-scale" aria-hidden="true">
+            <span class="meter-scale-label meter-scale-label--0">0,0</span>
+            <span class="meter-scale-label meter-scale-label--3">3,0</span>
+            <span class="meter-scale-label meter-scale-label--7">7,0</span>
+            <span class="meter-scale-label meter-scale-label--10">10,0</span>
+          </div>
+        </div>
+
+        <div id="out-guidance-slot"></div>
+      </section>
+
+      <!-- Card: Etapa N1 — Peso 2 -->
+      <section class="card" aria-label="Etapa N1 com peso 2">
+        <div class="card-head">
+          <div class="card-title-group">
+            <h2 class="card-title">Etapa N1</h2>
+            <span class="weight-pill">Peso 2</span>
+          </div>
+          <div class="stage-avg-chip">
+            <span class="stage-avg-label">Média N1</span>
+            <span class="stage-avg-value" id="out-n1-avg">${formatGrade(ev.n1)}</span>
+          </div>
+        </div>
+
+        <div class="inputs-grid">
+          <div class="field-group">
+            <label class="field-label" for="input-n1Av1">
+              <span>AV1</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-n1Av1"
+              data-grade-field="n1Av1"
+              class="grade-input"
+              placeholder="Ex.: 5,6"
+              value="${escapeHtml(subject.grades.n1Av1)}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-n1Av1"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-n1Av2">
+              <span>AV2</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-n1Av2"
+              data-grade-field="n1Av2"
+              class="grade-input"
+              placeholder="Ex.: 7,0"
+              value="${escapeHtml(subject.grades.n1Av2)}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-n1Av2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card: Etapa N2 — Peso 3 -->
+      <section class="card" aria-label="Etapa N2 com peso 3">
+        <div class="card-head">
+          <div class="card-title-group">
+            <h2 class="card-title">Etapa N2</h2>
+            <span class="weight-pill">Peso 3</span>
+          </div>
+          <div class="stage-avg-chip">
+            <span class="stage-avg-label">Média N2</span>
+            <span class="stage-avg-value" id="out-n2-avg">${formatGrade(ev.n2)}</span>
+          </div>
+        </div>
+
+        <div class="inputs-grid">
+          <div class="field-group">
+            <label class="field-label" for="input-n2Av1">
+              <span>AV1</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-n2Av1"
+              data-grade-field="n2Av1"
+              class="grade-input"
+              placeholder="Ex.: 10,0"
+              value="${escapeHtml(subject.grades.n2Av1)}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-n2Av1"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-n2Av2">
+              <span>AV2</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-n2Av2"
+              data-grade-field="n2Av2"
+              class="grade-input"
+              placeholder="Ex.: 5,0"
+              value="${escapeHtml(subject.grades.n2Av2)}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-n2Av2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card Condicional: Avaliação Final (AF) — somente quando 3,0 <= MS < 7,0 -->
+      <section class="card card--af" id="section-af" aria-label="Avaliação Final" ${ev.needsAF ? '' : 'hidden'}>
+        <div class="card-head">
+          <div class="card-title-group">
+            <h2 class="card-title">Avaliação Final (AF)</h2>
+            <span class="status-badge status-badge--final_exam">Necessária</span>
+          </div>
+        </div>
+
+        <div class="af-required-banner">
+          <div>
+            <div class="af-required-label" id="out-af-req-label">Nota mínima necessária na AF</div>
+            <div class="af-required-formula" id="out-af-req-formula">AF necessária = 10 − MS</div>
+          </div>
+          <div class="af-required-value" id="out-af-req-value">—</div>
+        </div>
+
+        <div class="af-input-row">
+          <div class="field-group">
+            <label class="field-label" for="input-af">
+              <span>Nota obtida na AF</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-af"
+              data-grade-field="af"
+              class="grade-input"
+              placeholder="Digite a nota da AF"
+              value="${escapeHtml(subject.grades.af)}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-af"></div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Média Final (MF)</span>
+            <div class="mf-result-box">
+              <span class="mf-result-label">(MS + AF) ÷ 2</span>
+              <span class="mf-result-value" id="out-mf-value">—</span>
+            </div>
+            <div class="field-error" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="af-final-status-row">
+          <span class="af-formula-inline" id="out-mf-formula">MF = (MS + AF) ÷ 2</span>
+          <div id="out-af-final-badge"></div>
+        </div>
+      </section>
+
+      <!-- Card: Resultado & Fórmula -->
+      <section class="card" aria-label="Resultado e fórmula do cálculo">
+        <div class="card-head">
+          <h2 class="card-title">Resultado do cálculo</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-inline-formula">
+            ${icons.info}
+            <span>Regras</span>
+          </button>
+        </div>
+
+        <div class="result-rows">
+          <div class="result-row">
+            <span class="result-row-label">Média Semestral (MS)</span>
+            <span class="result-row-value" id="out-res-ms">—</span>
+          </div>
+          <div class="result-row">
+            <span class="result-row-label">Situação semestral</span>
+            <span class="result-row-value" id="out-res-status">—</span>
+          </div>
+          <div class="result-row" id="row-res-mf" hidden>
+            <span class="result-row-label">Média Final após AF (MF)</span>
+            <span class="result-row-value" id="out-res-mf">—</span>
+          </div>
+          <div class="formula-pill-box" id="out-formula-text">
+            MS = ((N1 × 2) + (N2 × 3)) ÷ 5
+          </div>
+        </div>
+      </section>
+
+      <!-- Ações da Disciplina -->
+      <div class="detail-actions">
+        <button type="button" class="btn btn-primary btn-full" id="btn-save-subject">
+          ${icons.save}
+          <span>Salvar alterações</span>
+        </button>
+
+        <div class="autosave-note" id="out-autosave-note">
+          ${icons.check}
+          <span>Alterações salvas automaticamente neste dispositivo</span>
+        </div>
+
+        <div class="detail-secondary-actions">
+          <button type="button" class="btn btn-secondary" id="btn-clear-grades">
+            ${icons.eraser}
+            <span>Limpar notas</span>
+          </button>
+          <button type="button" class="btn btn-danger-outline" id="btn-delete-subject">
+            ${icons.trash}
+            <span>Excluir disciplina</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Atualiza cirurgicamente os resultados da tela da disciplina sem recriar inputs
+   * (preserva foco, cursor e teclado mobile durante a digitação).
+   */
+  function updateSubjectDetailOutputs(subject) {
+    const { escapeHtml } = Pondera.Components;
+    const { evaluateSubject, formatGrade } = Pondera.Math;
+    const icons = Pondera.Icons;
+
+    const ev = evaluateSubject(subject.grades);
+
+    // 1. Erros e estado visual dos inputs
+    const allFields = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2', 'af'];
+    for (const field of allFields) {
+      const inputEl = document.getElementById(`input-${field}`);
+      const errEl = document.getElementById(`err-${field}`);
+      if (inputEl) {
+        inputEl.classList.toggle('is-invalid', Boolean(ev.errors[field]));
+      }
+      if (errEl) {
+        errEl.textContent = ev.errors[field] || '';
+      }
+    }
+
+    // 2. Médias das etapas
+    const n1El = document.getElementById('out-n1-avg');
+    const n2El = document.getElementById('out-n2-avg');
+    if (n1El) n1El.textContent = formatGrade(ev.n1);
+    if (n2El) n2El.textContent = formatGrade(ev.n2);
+
+    // 3. Hero MS & Badge
+    const msScoreEl = document.getElementById('out-ms-score');
+    const msSublineEl = document.getElementById('out-ms-subline');
+    const statusBadgeEl = document.getElementById('out-status-badge');
+
+    if (msScoreEl) {
+      msScoreEl.textContent = ev.ms !== null ? formatGrade(ev.ms) : ev.statusShortLabel;
+      msScoreEl.className = `hero-score hero-score--${ev.statusCode}`;
+    }
+
+    if (msSublineEl) {
+      if (ev.statusCode === 'approved') {
+        msSublineEl.textContent = 'Média igual ou superior a 7,00 — aprovação direta.';
+      } else if (ev.statusCode === 'final_exam') {
+        msSublineEl.textContent = 'Média entre 3,00 e 6,99 — Avaliação Final necessária.';
+      } else if (ev.statusCode === 'failed') {
+        msSublineEl.textContent = 'Média inferior a 3,00 — reprovação direta.';
+      } else if (ev.statusCode === 'partial') {
+        msSublineEl.textContent = `${ev.filledCount} de 4 avaliações preenchidas (cálculo parcial).`;
+      } else if (ev.statusCode === 'invalid') {
+        msSublineEl.textContent = 'Há notas fora do intervalo permitido (0 a 10).';
+      } else {
+        msSublineEl.textContent = '0 de 4 avaliações preenchidas.';
+      }
+    }
+
+    if (statusBadgeEl) {
+      statusBadgeEl.innerHTML = `
+        <span class="status-badge status-badge--${ev.statusCode}">
+          <span class="status-dot"></span>
+          ${escapeHtml(ev.statusLabel)}
+        </span>
+      `;
+    }
+
+    // 4. Barra de progresso 0 a 10
+    const meterFillEl = document.getElementById('out-meter-fill');
+    if (meterFillEl) {
+      const pct = ev.ms !== null ? Math.max(0, Math.min(100, (ev.ms / 10) * 100)) : 0;
+      meterFillEl.style.width = `${pct.toFixed(1)}%`;
+      meterFillEl.className = `meter-fill meter-fill--${ev.statusCode}`;
+    }
+
+    // 5. Caixa de orientação / quanto falta
+    const guidanceSlot = document.getElementById('out-guidance-slot');
+    if (guidanceSlot) {
+      if (ev.guidance) {
+        let boxClass = 'guidance-box';
+        let icon = icons.info;
+        if (ev.guidance.type === 'error' || ev.guidance.type === 'impossible_all') {
+          boxClass += ' guidance-box--error';
+          icon = icons.alert;
+        } else if (ev.guidance.type === 'impossible_direct') {
+          boxClass += ' guidance-box--warn';
+          icon = icons.alert;
+        } else if (ev.guidance.type === 'secured') {
+          boxClass += ' guidance-box--success';
+          icon = icons.checkCircle;
+        }
+        guidanceSlot.innerHTML = `
+          <div class="${boxClass}">
+            ${icon}
+            <span>${escapeHtml(ev.guidance.message)}</span>
+          </div>
+        `;
+      } else if (ev.statusCode === 'approved') {
+        guidanceSlot.innerHTML = `
+          <div class="guidance-box guidance-box--success">
+            ${icons.checkCircle}
+            <span>Parabéns! Você atingiu MS ${formatGrade(ev.ms)} e foi aprovado diretamente sem necessidade de Avaliação Final.</span>
+          </div>
+        `;
+      } else if (ev.statusCode === 'failed') {
+        guidanceSlot.innerHTML = `
+          <div class="guidance-box guidance-box--error">
+            ${icons.alert}
+            <span>Média Semestral abaixo de 3,00. Não há elegibilidade para Avaliação Final nesta disciplina.</span>
+          </div>
+        `;
+      } else {
+        guidanceSlot.innerHTML = '';
+      }
+    }
+
+    // 6. Seção Avaliação Final (SOMENTE quando 3,0 <= MS < 7,0)
+    const afSection = document.getElementById('section-af');
+    if (afSection) {
+      afSection.hidden = !ev.needsAF;
+
+      if (ev.needsAF && ev.requiredAF) {
+        const reqLabel = document.getElementById('out-af-req-label');
+        const reqFormula = document.getElementById('out-af-req-formula');
+        const reqVal = document.getElementById('out-af-req-value');
+        const mfVal = document.getElementById('out-mf-value');
+        const mfFormula = document.getElementById('out-mf-formula');
+        const afBadge = document.getElementById('out-af-final-badge');
+
+        if (reqLabel) {
+          reqLabel.textContent = ev.requiredAF.possible
+            ? 'Nota mínima necessária na AF'
+            : 'Aprovação matematicamente impossível';
+        }
+        if (reqFormula) {
+          reqFormula.textContent = `10,00 − ${formatGrade(ev.ms)} = ${formatGrade(ev.requiredAF.raw)}`;
+        }
+        if (reqVal) {
+          reqVal.textContent = ev.requiredAF.possible
+            ? formatGrade(ev.requiredAF.clamped)
+            : 'Impossível';
+        }
+
+        if (mfVal) {
+          mfVal.textContent = formatGrade(ev.mf);
+          mfVal.style.color =
+            ev.finalStatusCode === 'approved_af'
+              ? 'var(--status-approved)'
+              : ev.finalStatusCode === 'failed_af'
+              ? 'var(--status-failed)'
+              : 'var(--text-primary)';
+        }
+
+        if (mfFormula) {
+          mfFormula.textContent = ev.finalFormulaText;
+        }
+
+        if (afBadge) {
+          let cls = 'pending';
+          if (ev.finalStatusCode === 'approved_af') cls = 'approved';
+          else if (ev.finalStatusCode === 'failed_af' || ev.finalStatusCode === 'invalid_af') cls = 'failed';
+          else if (ev.finalStatusCode === 'waiting') cls = 'final_exam';
+
+          afBadge.innerHTML = `
+            <span class="status-badge status-badge--${cls}">
+              <span class="status-dot"></span>
+              ${escapeHtml(ev.finalStatusLabel || 'Aguardando nota da AF')}
+            </span>
+          `;
+        }
+      }
+    }
+
+    // 7. Card Resultado e Fórmula
+    const resMs = document.getElementById('out-res-ms');
+    const resStatus = document.getElementById('out-res-status');
+    const rowResMf = document.getElementById('row-res-mf');
+    const resMf = document.getElementById('out-res-mf');
+    const formulaEl = document.getElementById('out-formula-text');
+
+    if (resMs) resMs.textContent = ev.ms !== null ? formatGrade(ev.ms) : 'Pendente';
+    if (resStatus) resStatus.textContent = ev.statusLabel;
+    if (formulaEl) formulaEl.textContent = ev.formulaText;
+
+    if (rowResMf && resMf) {
+      const showMf = ev.needsAF && ev.mf !== null;
+      rowResMf.hidden = !showMf;
+      if (showMf) {
+        resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel})`;
+      }
+    }
+  }
+
+  Pondera.Views = {
+    renderDashboard,
+    renderSubjectDetail,
+    updateSubjectDetailOutputs
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

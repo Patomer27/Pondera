@@ -1,0 +1,337 @@
+/**
+ * Pondera — Camada de Armazenamento Local Persistente (LocalStorage)
+ * Gerencia períodos letivos (histórico), disciplinas, tema e backup JSON.
+ * 100% offline, sem login e sem envio de dados a servidores externos.
+ */
+(function (global) {
+  'use strict';
+
+  const Pondera = (global.Pondera = global.Pondera || {});
+
+  const STORAGE_KEY = 'pondera_app_data_v1';
+  const SCHEMA_VERSION = 1;
+
+  function generateId(prefix = 'id') {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `${prefix}_${crypto.randomUUID()}`;
+    }
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  function getDefaultPeriodName() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const semester = now.getMonth() < 6 ? 1 : 2;
+    return `${semester}º semestre de ${year}`;
+  }
+
+  function createEmptyGrades() {
+    return {
+      n1Av1: '',
+      n1Av2: '',
+      n2Av1: '',
+      n2Av2: '',
+      af: ''
+    };
+  }
+
+  function createDefaultState() {
+    const initialPeriodId = generateId('per');
+    const nowIso = new Date().toISOString();
+
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      theme: 'dark',
+      activePeriodId: initialPeriodId,
+      periods: [
+        {
+          id: initialPeriodId,
+          name: getDefaultPeriodName(),
+          createdAt: nowIso
+        }
+      ],
+      subjects: []
+    };
+  }
+
+  function sanitizeGradeField(val) {
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return String(val).replace('.', ',');
+    }
+    return String(val).trim();
+  }
+
+  function sanitizeState(raw) {
+    if (!raw || typeof raw !== 'object') {
+      return createDefaultState();
+    }
+
+    const theme = raw.theme === 'light' ? 'light' : 'dark';
+    const rawPeriods = Array.isArray(raw.periods) ? raw.periods : [];
+    const periods = rawPeriods
+      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim() !== '')
+      .map((p) => ({
+        id: p.id,
+        name: p.name.trim(),
+        createdAt: typeof p.createdAt === 'string' ? p.createdAt : new Date().toISOString()
+      }));
+
+    if (periods.length === 0) {
+      periods.push({
+        id: generateId('per'),
+        name: getDefaultPeriodName(),
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    const validPeriodIds = new Set(periods.map((p) => p.id));
+    const activePeriodId = validPeriodIds.has(raw.activePeriodId)
+      ? raw.activePeriodId
+      : periods[0].id;
+
+    const rawSubjects = Array.isArray(raw.subjects) ? raw.subjects : [];
+    const subjects = rawSubjects
+      .filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string' && s.name.trim() !== '')
+      .map((s) => {
+        const periodId = validPeriodIds.has(s.periodId) ? s.periodId : activePeriodId;
+        const g = s.grades && typeof s.grades === 'object' ? s.grades : {};
+        return {
+          id: s.id,
+          periodId,
+          name: s.name.trim(),
+          grades: {
+            n1Av1: sanitizeGradeField(g.n1Av1),
+            n1Av2: sanitizeGradeField(g.n1Av2),
+            n2Av1: sanitizeGradeField(g.n2Av1),
+            n2Av2: sanitizeGradeField(g.n2Av2),
+            af: sanitizeGradeField(g.af)
+          },
+          createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
+          updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
+        };
+      });
+
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      theme,
+      activePeriodId,
+      periods,
+      subjects
+    };
+  }
+
+  function loadState() {
+    try {
+      const serialized = global.localStorage.getItem(STORAGE_KEY);
+      if (!serialized) {
+        const initial = createDefaultState();
+        saveState(initial);
+        return initial;
+      }
+      const parsed = JSON.parse(serialized);
+      return sanitizeState(parsed);
+    } catch (err) {
+      console.warn('Pondera: erro ao ler localStorage, restaurando estado padrão.', err);
+      return createDefaultState();
+    }
+  }
+
+  function saveState(state) {
+    try {
+      const clean = sanitizeState(state);
+      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+      return true;
+    } catch (err) {
+      console.error('Pondera: erro ao salvar dados localmente.', err);
+      return false;
+    }
+  }
+
+  function createSubject(state, name, periodId) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) {
+      throw new Error('O nome da disciplina é obrigatório.');
+    }
+    const targetPeriodId = periodId || state.activePeriodId;
+    const nowIso = new Date().toISOString();
+    const subject = {
+      id: generateId('sub'),
+      periodId: targetPeriodId,
+      name: trimmed,
+      grades: createEmptyGrades(),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    state.subjects.unshift(subject);
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectName(state, subjectId, newName) {
+    const trimmed = String(newName || '').trim();
+    if (!trimmed) {
+      throw new Error('O nome da disciplina não pode ficar vazio.');
+    }
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    subject.name = trimmed;
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectGrade(state, subjectId, field, value) {
+    const allowed = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2', 'af'];
+    if (!allowed.includes(field)) return null;
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    subject.grades[field] = String(value ?? '');
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectGradesBatch(state, subjectId, gradesObj) {
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    const allowed = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2', 'af'];
+    for (const key of allowed) {
+      if (Object.prototype.hasOwnProperty.call(gradesObj, key)) {
+        subject.grades[key] = String(gradesObj[key] ?? '');
+      }
+    }
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function clearSubjectGrades(state, subjectId) {
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    subject.grades = createEmptyGrades();
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function deleteSubject(state, subjectId) {
+    const idx = state.subjects.findIndex((s) => s.id === subjectId);
+    if (idx === -1) return false;
+    state.subjects.splice(idx, 1);
+    saveState(state);
+    return true;
+  }
+
+  function createPeriod(state, name, activate = true) {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) {
+      throw new Error('Informe o nome do período letivo.');
+    }
+    const period = {
+      id: generateId('per'),
+      name: trimmed,
+      createdAt: new Date().toISOString()
+    };
+    state.periods.unshift(period);
+    if (activate) {
+      state.activePeriodId = period.id;
+    }
+    saveState(state);
+    return period;
+  }
+
+  function renamePeriod(state, periodId, newName) {
+    const trimmed = String(newName || '').trim();
+    if (!trimmed) {
+      throw new Error('O nome do período não pode ficar vazio.');
+    }
+    const period = state.periods.find((p) => p.id === periodId);
+    if (!period) return null;
+    period.name = trimmed;
+    saveState(state);
+    return period;
+  }
+
+  function deletePeriod(state, periodId) {
+    if (state.periods.length <= 1) {
+      throw new Error('É necessário manter pelo menos um período letivo.');
+    }
+    state.periods = state.periods.filter((p) => p.id !== periodId);
+    state.subjects = state.subjects.filter((s) => s.periodId !== periodId);
+    if (state.activePeriodId === periodId) {
+      state.activePeriodId = state.periods[0].id;
+    }
+    saveState(state);
+    return true;
+  }
+
+  function setActivePeriod(state, periodId) {
+    if (!state.periods.some((p) => p.id === periodId)) return false;
+    state.activePeriodId = periodId;
+    saveState(state);
+    return true;
+  }
+
+  function setTheme(state, theme) {
+    state.theme = theme === 'light' ? 'light' : 'dark';
+    saveState(state);
+    return state.theme;
+  }
+
+  /**
+   * Exporta todos os dados do usuário em formato JSON estruturado.
+   */
+  function exportBackupJson(state) {
+    const payload = {
+      app: 'Pondera',
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      data: sanitizeState(state)
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  /**
+   * Valida e importa um backup JSON.
+   * Aceita tanto o formato envelopado { app: 'Pondera', data: {...} } quanto o estado direto.
+   */
+  function parseBackupJson(jsonString) {
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonString);
+    } catch (_err) {
+      throw new Error('Arquivo JSON inválido ou corrompido.');
+    }
+
+    const rawData = parsed && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+    if (!rawData || !Array.isArray(rawData.periods) || !Array.isArray(rawData.subjects)) {
+      throw new Error('Este arquivo não parece ser um backup válido do Pondera.');
+    }
+
+    return sanitizeState(rawData);
+  }
+
+  Pondera.Storage = {
+    STORAGE_KEY,
+    SCHEMA_VERSION,
+    generateId,
+    createEmptyGrades,
+    createDefaultState,
+    loadState,
+    saveState,
+    createSubject,
+    updateSubjectName,
+    updateSubjectGrade,
+    updateSubjectGradesBatch,
+    clearSubjectGrades,
+    deleteSubject,
+    createPeriod,
+    renamePeriod,
+    deletePeriod,
+    setActivePeriod,
+    setTheme,
+    exportBackupJson,
+    parseBackupJson
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

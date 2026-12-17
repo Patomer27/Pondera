@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pondera — Suíte de Testes Matemáticos</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #080d0b;
+      color: #f1f6f4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .container { max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; }
+    .summary {
+      padding: 14px 16px;
+      border-radius: 12px;
+      margin: 14px 0 20px;
+      font-weight: 700;
+      border: 1px solid #1a2c25;
+      background: #101b17;
+    }
+    .summary.pass { border-color: rgba(52, 211, 153, 0.4); color: #34d399; }
+    .summary.fail { border-color: rgba(248, 113, 113, 0.5); color: #f87171; }
+    .test-item {
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #0e1714;
+      border: 1px solid #1a2c25;
+      font-size: 0.9rem;
+    }
+    .test-item.pass { border-left: 4px solid #10b981; }
+    .test-item.fail { border-left: 4px solid #f87171; }
+    .err { color: #f87171; font-family: monospace; margin-top: 4px; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Pondera — Validação Matemática e de Persistência</h1>
+    <div id="summary" class="summary">Executando testes...</div>
+    <div id="results"></div>
+  </div>
+
+  <script src="../src/math/grades.js"></script>
+  <script src="../src/storage/store.js"></script>
+  <script>
+    (function () {
+      const M = window.Pondera.Math;
+      const S = window.Pondera.Storage;
+      const results = [];
+
+      function assertEqual(actual, expected, msg) {
+        if (actual !== expected) {
+          throw new Error(`${msg || 'Assertion failed'} | esperado: ${JSON.stringify(expected)}, obtido: ${JSON.stringify(actual)}`);
+        }
+      }
+
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name, pass: true });
+        } catch (err) {
+          results.push({ name, pass: false, error: err.message });
+        }
+      }
+
+      // 1. Validação obrigatória do enunciado
+      test('Exemplo obrigatório: N1(5,6; 7,0)=6,30 | N2(10,0; 5,0)=7,50 | MS=7,02 | Aprovado diretamente', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '10,0', n2Av2: '5,0', af: '' });
+        assertEqual(M.formatGrade(ev.n1), '6,30', 'N1');
+        assertEqual(M.formatGrade(ev.n2), '7,50', 'N2');
+        assertEqual(M.formatGrade(ev.ms), '7,02', 'MS');
+        assertEqual(ev.statusCode, 'approved', 'statusCode');
+        assertEqual(ev.statusLabel, 'Aprovado diretamente', 'statusLabel');
+        assertEqual(ev.needsAF, false, 'needsAF deve ser false');
+        assertEqual(ev.mf, null, 'MF deve ser null');
+      });
+
+      // 2. Limite exato de aprovação direta: MS = 7,00
+      test('Limite exato MS = 7,00 -> Aprovado diretamente sem AF', () => {
+        const ev = M.evaluateSubject({ n1Av1: '7', n1Av2: '7', n2Av1: '7', n2Av2: '7' });
+        assertEqual(M.formatGrade(ev.ms), '7,00', 'MS');
+        assertEqual(ev.statusCode, 'approved', 'status');
+        assertEqual(ev.needsAF, false, 'needsAF');
+      });
+
+      // 3. Faixa de Avaliação Final: 3,0 <= MS < 7,0 (ex.: MS = 6,96)
+      test('Faixa AF: N1=6,90 e N2=7,00 -> MS=6,96 -> AF necessária=3,04', () => {
+        const ev = M.evaluateSubject({ n1Av1: '6,8', n1Av2: '7,0', n2Av1: '7,0', n2Av2: '7,0' });
+        assertEqual(M.formatGrade(ev.n1), '6,90', 'N1');
+        assertEqual(M.formatGrade(ev.n2), '7,00', 'N2');
+        assertEqual(M.formatGrade(ev.ms), '6,96', 'MS');
+        assertEqual(ev.statusCode, 'final_exam', 'status');
+        assertEqual(ev.needsAF, true, 'needsAF');
+        assertEqual(M.formatGrade(ev.requiredAF.clamped), '3,04', 'AF necessária');
+        assertEqual(ev.requiredAF.possible, true, 'possible');
+      });
+
+      // 4. Avaliação Final aprovada (MF >= 5,0)
+      test('Cálculo da AF: MS=5,60 e AF=4,40 -> MF=5,00 -> Aprovado na AF (MS preservada)', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,0', n1Av2: '5,0', n2Av1: '6,0', n2Av2: '6,0', af: '4,4' });
+        assertEqual(M.formatGrade(ev.ms), '5,60', 'MS não pode ser confundida com MF');
+        assertEqual(M.formatGrade(ev.requiredAF.clamped), '4,40', 'AF necessária');
+        assertEqual(M.formatGrade(ev.mf), '5,00', 'MF');
+        assertEqual(ev.finalStatusCode, 'approved_af', 'finalStatusCode');
+        assertEqual(ev.dashboardBucket, 'approved', 'dashboardBucket');
+      });
+
+      // 5. Avaliação Final reprovada (MF < 5,0)
+      test('Cálculo da AF: MS=5,60 e AF=4,30 -> MF=4,95 -> Reprovado na AF', () => {
+        const ev = M.evaluateSubject({ n1Av1: '5,0', n1Av2: '5,0', n2Av1: '6,0', n2Av2: '6,0', af: '4,3' });
+        assertEqual(M.formatGrade(ev.mf), '4,95', 'MF');
+        assertEqual(ev.finalStatusCode, 'failed_af', 'finalStatusCode');
+        assertEqual(ev.dashboardBucket, 'failed', 'dashboardBucket');
+      });
+
+      // 6. Limite inferior da AF: MS = 3,00
+      test('Limite inferior AF: MS = 3,00 -> Em AF com AF necessária = 7,00', () => {
+        const ev = M.evaluateSubject({ n1Av1: '3', n1Av2: '3', n2Av1: '3', n2Av2: '3' });
+        assertEqual(M.formatGrade(ev.ms), '3,00', 'MS');
+        assertEqual(ev.statusCode, 'final_exam', 'status');
+        assertEqual(ev.needsAF, true, 'needsAF');
+        assertEqual(M.formatGrade(ev.requiredAF.clamped), '7,00', 'AF necessária');
+      });
+
+      // 7. Reprovação direta: MS < 3,0 (ex.: MS = 2,96)
+      test('Reprovação direta: MS = 2,96 (< 3,00) -> Reprovado diretamente sem AF', () => {
+        const ev = M.evaluateSubject({ n1Av1: '2,8', n1Av2: '3,0', n2Av1: '3,0', n2Av2: '3,0', af: '10' });
+        assertEqual(M.formatGrade(ev.ms), '2,96', 'MS');
+        assertEqual(ev.statusCode, 'failed', 'status');
+        assertEqual(ev.needsAF, false, 'AF não deve ser aplicada');
+        assertEqual(ev.mf, null, 'MF não deve ser calculada');
+      });
+
+      // 8. Função calculateRequiredAF limita ao intervalo [0,10] e sinaliza impossível
+      test('calculateRequiredAF indica impossibilidade quando MS < 0 ou raw > 10', () => {
+        const imp = M.calculateRequiredAF(-1);
+        assertEqual(imp.possible, false, 'impossível');
+        assertEqual(imp.clamped, 10, 'limitado a 10');
+        const zeroCase = M.calculateRequiredAF(10);
+        assertEqual(zeroCase.possible, true, 'possível');
+        assertEqual(zeroCase.clamped, 0, 'limitado a 0');
+      });
+
+      // 9. Campos vazios NÃO são tratados como zero
+      test('Campos vazios: 0/4 -> Pendente; 2/4 (N1 cheia) -> Parcial, calcula N1 e quanto falta na N2', () => {
+        const empty = M.evaluateSubject({});
+        assertEqual(empty.statusCode, 'pending', 'empty status');
+        assertEqual(empty.ms, null, 'empty ms');
+
+        const partial = M.evaluateSubject({ n1Av1: '6,0', n1Av2: '8,0', n2Av1: '', n2Av2: '' });
+        assertEqual(partial.statusCode, 'partial', 'partial status');
+        assertEqual(M.formatGrade(partial.n1), '7,00', 'N1');
+        assertEqual(partial.n2, null, 'N2 null');
+        assertEqual(partial.ms, null, 'MS null enquanto parcial');
+        assertEqual(M.formatGrade(partial.guidance.neededValue), '7,00', 'N2 necessária');
+      });
+
+      // 10. Validação de notas inválidas (>10, <0, texto)
+      test('Validação de entradas inválidas (11, -1, abc) e aceitação de ponto ou vírgula', () => {
+        assertEqual(M.parseGrade('11').state, 'invalid', '>10');
+        assertEqual(M.parseGrade('-0,5').state, 'invalid', '<0');
+        assertEqual(M.parseGrade('abc').state, 'invalid', 'texto');
+        assertEqual(M.parseGrade('7.25').value, 7.25, 'ponto decimal');
+        assertEqual(M.parseGrade('7,25').value, 7.25, 'vírgula decimal');
+        assertEqual(M.parseGrade('0').value, 0, 'zero explícito é válido');
+      });
+
+      // 11. Zero explícito em todas as notas -> MS = 0,00 -> Reprovado diretamente
+      test('Notas zero explícitas (0, 0, 0, 0) -> MS = 0,00 -> Reprovado diretamente', () => {
+        const ev = M.evaluateSubject({ n1Av1: '0', n1Av2: '0', n2Av1: '0', n2Av2: '0' });
+        assertEqual(M.formatGrade(ev.ms), '0,00', 'MS');
+        assertEqual(ev.statusCode, 'failed', 'status');
+      });
+
+      // 12. Backup JSON round-trip (períodos e disciplinas preservados)
+      test('Exportação e importação de backup JSON preservam períodos e disciplinas', () => {
+        const st = S.createDefaultState();
+        const p2 = S.createPeriod(st, '1º semestre de 2027', true);
+        const sub = S.createSubject(st, 'Cálculo I', p2.id);
+        S.updateSubjectGradesBatch(st, sub.id, { n1Av1: '5,6', n1Av2: '7,0', n2Av1: '10,0', n2Av2: '5,0' });
+
+        const exported = S.exportBackupJson(st);
+        const restored = S.parseBackupJson(exported);
+        assertEqual(restored.periods.length, 2, 'periods count');
+        assertEqual(restored.subjects.length, 1, 'subjects count');
+        assertEqual(restored.subjects[0].name, 'Cálculo I', 'subject name');
+        assertEqual(restored.subjects[0].grades.n1Av1, '5,6', 'grade n1Av1');
+      });
+
+      const passed = results.filter((r) => r.pass).length;
+      const failed = results.length - passed;
+      const summaryEl = document.getElementById('summary');
+      summaryEl.textContent = `${passed}/${results.length} testes aprovados` + (failed ? ` (${failed} falharam)` : ' — Todas as regras validadas!');
+      summaryEl.className = `summary ${failed === 0 ? 'pass' : 'fail'}`;
+      summaryEl.setAttribute('data-test-status', failed === 0 ? 'ALL_PASS' : 'HAS_FAILURES');
+
+      const resultsEl = document.getElementById('results');
+      resultsEl.innerHTML = results
+        .map(
+          (r) => `
+            <div class="test-item ${r.pass ? 'pass' : 'fail'}">
+              <strong>${r.pass ? 'PASS' : 'FAIL'}</strong> — ${r.name}
+              ${r.error ? `<div class="err">${r.error}</div>` : ''}
+            </div>
+          `
+        )
+        .join('');
+    })();
+  </script>
+</body>
+</html>
