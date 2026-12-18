@@ -10,8 +10,10 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.11.0';
-  const CACHE_VERSION = 'pondera-cache-v11';
+  const APP_VERSION = '1.12.0';
+  const CACHE_VERSION = 'pondera-cache-v12';
+  const APP_URL = 'https://patomer27.github.io/pondera/';
+  const REPO_URL = 'https://github.com/Patomer27/pondera';
 
   const THEME_CATALOG = [
     // Escuros (8)
@@ -511,9 +513,34 @@
     return sanitizeState(rawData);
   }
 
+  /**
+   * Remove todas as chaves do Pondera no localStorage (incluindo chaves legadas),
+   * sem desregistrar o Service Worker.
+   */
+  function resetAllData() {
+    try {
+      const keysToRemove = new Set([STORAGE_KEY]);
+      for (let i = 0; i < global.localStorage.length; i++) {
+        const key = global.localStorage.key(i);
+        if (key && /^pondera/i.test(key)) {
+          keysToRemove.add(key);
+        }
+      }
+      keysToRemove.forEach((key) => {
+        global.localStorage.removeItem(key);
+      });
+      return true;
+    } catch (err) {
+      console.error('Pondera: erro ao resetar dados locais.', err);
+      return false;
+    }
+  }
+
   Pondera.Meta = {
     APP_VERSION,
-    CACHE_VERSION
+    CACHE_VERSION,
+    APP_URL,
+    REPO_URL
   };
 
   Pondera.Themes = {
@@ -544,6 +571,7 @@
     setActivePeriod,
     setTheme,
     exportBackupJson,
-    parseBackupJson
+    parseBackupJson,
+    resetAllData
   };
 })(typeof window !== 'undefined' ? window : globalThis);

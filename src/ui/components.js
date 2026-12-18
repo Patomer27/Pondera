@@ -303,21 +303,13 @@
     return match ? `cache ${match[0].toLowerCase()}` : cacheName;
   }
 
-  function openSettingsHistoryModal({
+  function openPeriodsModal({
     state,
-    canInstallPWA,
-    appVersion,
-    cacheName,
-    onOpenThemePicker,
     onSelectPeriod,
     onCreatePeriod,
     onRenamePeriod,
-    onDeletePeriod,
-    onExportBackup,
-    onTriggerImport,
-    onInstallPWA
+    onDeletePeriod
   }) {
-    const activeThemeMeta = Pondera.Themes.getThemeMeta(state.theme);
     const periodItemsHtml = state.periods
       .map((period) => {
         const periodSubjects = state.subjects.filter((s) => s.periodId === period.id);
@@ -350,106 +342,29 @@
       })
       .join('');
 
-    const installSection = canInstallPWA
-      ? `
-        <div class="settings-section">
-          <h3 class="settings-section-title">Aplicativo no celular</h3>
-          <button type="button" class="btn btn-primary btn-full" id="btn-pwa-install">
-            ${Pondera.Icons.smartphone}
-            <span>Instalar Pondera na tela inicial</span>
-          </button>
-        </div>
-      `
-      : '';
-
-    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.0.0');
-    const cacheLabel = formatCacheShortLabel(cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : ''));
-
     openModal({
-      title: 'Configurações',
+      title: 'Períodos letivos',
       bodyHtml: `
-        <div class="settings-section">
-          <h3 class="settings-section-title">Períodos letivos (Histórico)</h3>
-          <p class="privacy-note" style="margin-bottom: 10px;">
-            Cada período mantém suas próprias disciplinas e notas separadamente. Semestres anteriores nunca são sobrescritos.
-          </p>
-          <div class="period-list">${periodItemsHtml}</div>
-          <form id="new-period-form" class="new-period-row">
-            <input
-              type="text"
-              id="new-period-input"
-              class="text-input"
-              placeholder="Ex.: 1º semestre de 2027"
-              maxlength="60"
-              autocomplete="off"
-            >
-            <button type="submit" class="btn btn-primary btn-sm" style="white-space: nowrap;">
-              ${Pondera.Icons.plus}
-              <span>Criar</span>
-            </button>
-          </form>
-        </div>
-
-        <div class="settings-section">
-          <h3 class="settings-section-title">Dados e backup</h3>
-          <p class="privacy-note">
-            Suas notas ficam salvas localmente apenas neste dispositivo, sem login e sem envio a servidores externos. Exporte um backup em JSON para transferir seus dados para outro celular ou navegador.
-          </p>
-          <div class="backup-grid">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-json">
-              ${Pondera.Icons.download}
-              <span>Exportar JSON</span>
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-json">
-              ${Pondera.Icons.upload}
-              <span>Importar JSON</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <h3 class="settings-section-title">Aparência</h3>
-          <div class="settings-theme-row">
-            <div class="settings-theme-info">
-              <span
-                class="settings-theme-swatch"
-                style="background-color: ${activeThemeMeta.swatches.bg};"
-                aria-hidden="true"
-              >
-                <span
-                  class="settings-theme-swatch-dot"
-                  style="background-color: ${activeThemeMeta.swatches.accent};"
-                ></span>
-              </span>
-              <div class="settings-theme-copy">
-                <span class="settings-theme-name" id="out-settings-theme-label">${escapeHtml(activeThemeMeta.name)} • ${escapeHtml(activeThemeMeta.modeLabel)}</span>
-                <span class="settings-theme-mode">${escapeHtml(activeThemeMeta.description)}</span>
-              </div>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-open-themes">
-              Trocar
-            </button>
-          </div>
-        </div>
-
-        ${installSection}
-
-        <div class="settings-section">
-          <h3 class="settings-section-title">Sobre / Versão</h3>
-          <div class="settings-version-bar">
-            <span class="settings-version-main" id="out-app-version">Versão ${escapeHtml(versionLabel)}</span>
-            <span class="settings-version-cache" id="out-app-cache-version">${escapeHtml(cacheLabel)}</span>
-          </div>
-        </div>
+        <p class="privacy-note" style="margin-bottom: 10px;">
+          Cada período mantém suas próprias disciplinas e notas separadamente. Semestres anteriores nunca são sobrescritos.
+        </p>
+        <div class="period-list">${periodItemsHtml}</div>
+        <form id="new-period-form" class="new-period-row">
+          <input
+            type="text"
+            id="new-period-input"
+            class="text-input"
+            placeholder="Ex.: 1º semestre de 2027"
+            maxlength="60"
+            autocomplete="off"
+          >
+          <button type="submit" class="btn btn-primary btn-sm" style="white-space: nowrap;">
+            ${Pondera.Icons.plus}
+            <span>Criar</span>
+          </button>
+        </form>
       `,
       onMount(root) {
-        const openThemesBtn = root.querySelector('#btn-settings-open-themes');
-        if (openThemesBtn && typeof onOpenThemePicker === 'function') {
-          openThemesBtn.addEventListener('click', () => {
-            onOpenThemePicker();
-          });
-        }
-
         root.querySelectorAll('[data-select-period]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const id = btn.getAttribute('data-select-period');
@@ -484,7 +399,98 @@
           }
           onCreatePeriod(name);
         });
+      }
+    });
+  }
 
+  function openSettingsModal({
+    canInstallPWA,
+    appVersion,
+    cacheName,
+    repoUrl,
+    onExportBackup,
+    onTriggerImport,
+    onShareApp,
+    onInstallPWA,
+    onRequestResetApp
+  }) {
+    const installSection = canInstallPWA
+      ? `
+        <div class="settings-section">
+          <h3 class="settings-section-title">Aplicativo no celular</h3>
+          <button type="button" class="btn btn-primary btn-full" id="btn-pwa-install">
+            ${Pondera.Icons.smartphone}
+            <span>Instalar Pondera na tela inicial</span>
+          </button>
+        </div>
+      `
+      : '';
+
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.12.0');
+    const resolvedCache = cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '');
+    const cacheLabel = formatCacheShortLabel(resolvedCache);
+    const sourceUrl = repoUrl || (Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera');
+
+    openModal({
+      title: 'Configurações',
+      bodyHtml: `
+        <div class="settings-section">
+          <h3 class="settings-section-title">Dados e backup</h3>
+          <p class="privacy-note">
+            Suas notas ficam salvas localmente apenas neste dispositivo, sem login e sem envio a servidores externos. Exporte um backup em JSON para transferir seus dados para outro celular ou navegador.
+          </p>
+          <div class="backup-grid">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-json">
+              ${Pondera.Icons.download}
+              <span>Exportar JSON</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-json">
+              ${Pondera.Icons.upload}
+              <span>Importar JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">Sobre / Versão</h3>
+          <div class="settings-version-bar">
+            <span class="settings-version-main" id="out-app-version">Versão ${escapeHtml(versionLabel)}</span>
+            <span class="settings-version-cache" id="out-app-cache-version" title="${escapeHtml(resolvedCache)}">${escapeHtml(cacheLabel)}</span>
+          </div>
+          <div class="settings-links-grid">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-share-app">
+              ${Pondera.Icons.share}
+              <span>Compartilhar o app</span>
+            </button>
+            <a
+              class="btn btn-secondary btn-sm"
+              id="btn-source-code"
+              href="${escapeHtml(sourceUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ${Pondera.Icons.code}
+              <span>Exibir código-fonte</span>
+            </a>
+          </div>
+        </div>
+
+        ${installSection}
+
+        <div class="settings-section settings-danger-section">
+          <h3 class="settings-section-title settings-danger-title">Zona de perigo</h3>
+          <div class="settings-danger-box">
+            <p class="settings-danger-note">
+              Apaga permanentemente todos os períodos letivos, disciplinas, notas, faltas e preferências salvos neste navegador.
+            </p>
+            <button type="button" class="btn btn-danger-outline btn-sm btn-full" id="btn-reset-app">
+              ${Pondera.Icons.trash}
+              <span>Resetar todo o app</span>
+            </button>
+          </div>
+        </div>
+      `,
+      onMount(root) {
         root.querySelector('#btn-export-json').addEventListener('click', () => {
           onExportBackup();
         });
@@ -493,11 +499,25 @@
           onTriggerImport();
         });
 
+        const shareBtn = root.querySelector('#btn-share-app');
+        if (shareBtn && typeof onShareApp === 'function') {
+          shareBtn.addEventListener('click', () => {
+            onShareApp();
+          });
+        }
+
         const installBtn = root.querySelector('#btn-pwa-install');
         if (installBtn && typeof onInstallPWA === 'function') {
           installBtn.addEventListener('click', () => {
             closeModal();
             onInstallPWA();
+          });
+        }
+
+        const resetBtn = root.querySelector('#btn-reset-app');
+        if (resetBtn && typeof onRequestResetApp === 'function') {
+          resetBtn.addEventListener('click', () => {
+            onRequestResetApp();
           });
         }
       }
@@ -513,7 +533,8 @@
     openTextPromptModal,
     openFormulaModal,
     openThemePickerModal,
-    openSettingsHistoryModal,
+    openPeriodsModal,
+    openSettingsModal,
     formatCacheShortLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

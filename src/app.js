@@ -198,7 +198,7 @@
 
     const periodPicker = document.getElementById('btn-period-picker');
     if (periodPicker) {
-      periodPicker.addEventListener('click', openSettings);
+      periodPicker.addEventListener('click', openPeriods);
     }
   }
 
@@ -447,16 +447,93 @@
     });
   }
 
-  function openSettings() {
-    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.11.0';
-    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v11';
+  function copyTextFallback(text) {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (_e) {
+      ok = false;
+    }
+    textarea.remove();
+    return ok;
+  }
 
-    Pondera.Components.openSettingsHistoryModal({
+  async function shareApp() {
+    const shareUrl = Pondera.Meta ? Pondera.Meta.APP_URL : 'https://patomer27.github.io/pondera/';
+    const sharePayload = {
+      title: 'Pondera',
+      text: 'Acompanhe notas e faltas do IFCE com arredondamento fiel ao Q-Acadêmico.',
+      url: shareUrl
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(sharePayload);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        Pondera.Components.showToast('Link copiado!');
+        return;
+      } catch (_err) {
+        // segue para fallback
+      }
+    }
+
+    if (copyTextFallback(shareUrl)) {
+      Pondera.Components.showToast('Link copiado!');
+    } else {
+      Pondera.Components.showToast('Não foi possível copiar o link.', 'error');
+    }
+  }
+
+  function confirmResetAppStep2() {
+    Pondera.Components.openConfirmModal({
+      title: 'Confirmação final (2/2)',
+      message:
+        'Esta ação é permanente e não pode ser desfeita neste dispositivo. Todos os dados salvos serão apagados e o aplicativo será reiniciado limpo.',
+      cancelText: 'Cancelar',
+      confirmText: 'Apagar tudo permanentemente',
+      danger: true,
+      onConfirm() {
+        Pondera.Storage.resetAllData();
+        window.location.reload();
+      }
+    });
+  }
+
+  function confirmResetAppStep1() {
+    Pondera.Components.openConfirmModal({
+      title: 'Resetar todo o app? (1/2)',
+      message:
+        'Isso vai apagar todos os períodos letivos, disciplinas, notas, faltas e preferências salvos neste dispositivo. Recomendamos exportar um backup em JSON antes de continuar.',
+      cancelText: 'Cancelar',
+      confirmText: 'Continuar',
+      danger: true,
+      onConfirm() {
+        confirmResetAppStep2();
+      }
+    });
+  }
+
+  function openPeriods() {
+    Pondera.Components.openPeriodsModal({
       state,
-      canInstallPWA: Boolean(deferredInstallPrompt),
-      appVersion,
-      cacheName: fallbackCache,
-      onOpenThemePicker: openThemePicker,
       onSelectPeriod(periodId) {
         Pondera.Storage.setActivePeriod(state, periodId);
         openDashboard();
@@ -502,12 +579,26 @@
             Pondera.Components.showToast('Período excluído.');
           }
         });
-      },
+      }
+    });
+  }
+
+  function openSettings() {
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.12.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v12';
+    const repoUrl = Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera';
+
+    Pondera.Components.openSettingsModal({
+      canInstallPWA: Boolean(deferredInstallPrompt),
+      appVersion,
+      cacheName: fallbackCache,
+      repoUrl,
       onExportBackup: exportBackup,
       onTriggerImport() {
         const fileInput = document.getElementById('backup-file-input');
         if (fileInput) fileInput.click();
       },
+      onShareApp: shareApp,
       async onInstallPWA() {
         if (!deferredInstallPrompt) return;
         deferredInstallPrompt.prompt();
@@ -516,7 +607,8 @@
         } finally {
           deferredInstallPrompt = null;
         }
-      }
+      },
+      onRequestResetApp: confirmResetAppStep1
     });
 
     queryActiveCacheVersion().then((activeCache) => {
