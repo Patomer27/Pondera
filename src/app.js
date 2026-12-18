@@ -14,21 +14,37 @@
   let updateBannerDismissed = false;
   let isRefreshing = false;
 
-  function applyTheme(theme) {
-    const resolved = theme === 'light' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', resolved);
+  function applyTheme(themeId) {
+    const meta = Pondera.Themes.getThemeMeta(themeId);
+    const root = document.documentElement;
+    root.setAttribute('data-theme', meta.id);
+    // Sincroniza estilos inline do boot anti-flicker para nunca ficar preso no tema anterior
+    root.style.backgroundColor = meta.themeColor;
+    root.style.colorScheme = meta.mode;
 
     const themeMeta = document.getElementById('theme-color-meta');
     if (themeMeta) {
-      themeMeta.setAttribute('content', resolved === 'light' ? '#F2F7F4' : '#080D0B');
+      themeMeta.setAttribute('content', meta.themeColor);
     }
 
     const themeBtn = document.getElementById('btn-theme');
     if (themeBtn) {
-      themeBtn.innerHTML = resolved === 'dark' ? Pondera.Icons.sun : Pondera.Icons.moon;
-      themeBtn.title = resolved === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro';
-      themeBtn.setAttribute('aria-label', themeBtn.title);
+      themeBtn.innerHTML = Pondera.Icons.palette;
+      themeBtn.title = `Aparência e temas (${meta.name})`;
+      themeBtn.setAttribute('aria-label', `Aparência e temas — atual: ${meta.name}`);
     }
+  }
+
+  function handleSelectTheme(themeId) {
+    const resolved = Pondera.Storage.setTheme(state, themeId);
+    applyTheme(resolved);
+  }
+
+  function openThemePicker() {
+    Pondera.Components.openThemePickerModal({
+      activeThemeId: state.theme,
+      onSelectTheme: handleSelectTheme
+    });
   }
 
   function initHeaderButtons() {
@@ -44,11 +60,7 @@
       Pondera.Components.openFormulaModal();
     });
 
-    themeBtn.addEventListener('click', () => {
-      const next = state.theme === 'dark' ? 'light' : 'dark';
-      Pondera.Storage.setTheme(state, next);
-      applyTheme(next);
-    });
+    themeBtn.addEventListener('click', openThemePicker);
 
     settingsBtn.addEventListener('click', openSettings);
 
@@ -405,6 +417,7 @@
     Pondera.Components.openSettingsHistoryModal({
       state,
       canInstallPWA: Boolean(deferredInstallPrompt),
+      onSelectTheme: handleSelectTheme,
       onSelectPeriod(periodId) {
         Pondera.Storage.setActivePeriod(state, periodId);
         openDashboard();
@@ -572,6 +585,17 @@
 
     setupPWA();
     render();
+
+    // Libera transições CSS após a primeira pintura (evita crossfade/flicker no boot)
+    const releaseBootLock = () => {
+      document.documentElement.removeAttribute('data-theme-booting');
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(releaseBootLock);
+      });
+    }
+    setTimeout(releaseBootLock, 120);
   }
 
   if (document.readyState === 'loading') {

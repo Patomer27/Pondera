@@ -11,6 +11,152 @@
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
 
+  const THEME_CATALOG = [
+    // Escuros (8)
+    {
+      id: 'emerald',
+      name: 'Esmeralda',
+      description: 'Escuro OLED padrão',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#080D0B',
+      swatches: { bg: '#080D0B', card: '#101B17', accent: '#10B981' }
+    },
+    {
+      id: 'obsidian',
+      name: 'Obsidiana',
+      description: 'Escuro neutro grafite',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#09090B',
+      swatches: { bg: '#09090B', card: '#121215', accent: '#E4E4E7' }
+    },
+    {
+      id: 'midnight',
+      name: 'Meia-noite',
+      description: 'Escuro azul profundo',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#080C14',
+      swatches: { bg: '#080C14', card: '#101725', accent: '#60A5FA' }
+    },
+    {
+      id: 'graphite',
+      name: 'Graphite',
+      description: 'Escuro prata fosco',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#101112',
+      swatches: { bg: '#101112', card: '#1A1C1E', accent: '#C0C5CA' }
+    },
+    {
+      id: 'amethyst',
+      name: 'Ametista',
+      description: 'Escuro violeta suave',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#0B0814',
+      swatches: { bg: '#0B0814', card: '#141022', accent: '#A78BFA' }
+    },
+    {
+      id: 'arctic',
+      name: 'Ártico',
+      description: 'Escuro ciano frio',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#071114',
+      swatches: { bg: '#071114', card: '#0E1C21', accent: '#22D3EE' }
+    },
+    {
+      id: 'burgundy',
+      name: 'Burgundy',
+      description: 'Escuro vinho elegante',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#120B0D',
+      swatches: { bg: '#120B0D', card: '#211417', accent: '#B85B70' }
+    },
+    {
+      id: 'forest',
+      name: 'Forest',
+      description: 'Escuro verde folha',
+      mode: 'dark',
+      modeLabel: 'Escuro',
+      themeColor: '#0A120E',
+      swatches: { bg: '#0A120E', card: '#14231A', accent: '#83B88C' }
+    },
+    // Claros (6)
+    {
+      id: 'light',
+      name: 'Claro',
+      description: 'Branco limpo suave',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F2F7F4',
+      swatches: { bg: '#F2F7F4', card: '#FFFFFF', accent: '#059669' }
+    },
+    {
+      id: 'paper',
+      name: 'Papel',
+      description: 'Off-white quente',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F7F4EE',
+      swatches: { bg: '#F7F4EE', card: '#FFFDF8', accent: '#335C67' }
+    },
+    {
+      id: 'silver',
+      name: 'Silver',
+      description: 'Cinza claro ardósia',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F1F2F3',
+      swatches: { bg: '#F1F2F3', card: '#FFFFFF', accent: '#68727B' }
+    },
+    {
+      id: 'champagne',
+      name: 'Champagne',
+      description: 'Bege dourado suave',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F7F3EB',
+      swatches: { bg: '#F7F3EB', card: '#FFFFFF', accent: '#B18A54' }
+    },
+    {
+      id: 'lavender',
+      name: 'Lavender',
+      description: 'Lilás claro suave',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F5F2FA',
+      swatches: { bg: '#F5F2FA', card: '#FFFFFF', accent: '#8871B8' }
+    },
+    {
+      id: 'arctic-blue',
+      name: 'Arctic Blue',
+      description: 'Azul gelo suave',
+      mode: 'light',
+      modeLabel: 'Claro',
+      themeColor: '#F0F5F9',
+      swatches: { bg: '#F0F5F9', card: '#FFFFFF', accent: '#5286B5' }
+    }
+  ];
+
+  const VALID_THEME_IDS = new Set(THEME_CATALOG.map((t) => t.id));
+
+  function normalizeThemeId(rawTheme) {
+    if (rawTheme === 'dark') return 'emerald';
+    if (typeof rawTheme === 'string' && VALID_THEME_IDS.has(rawTheme)) {
+      return rawTheme;
+    }
+    return 'emerald';
+  }
+
+  function getThemeMeta(themeId) {
+    const id = normalizeThemeId(themeId);
+    return THEME_CATALOG.find((t) => t.id === id) || THEME_CATALOG[0];
+  }
+
   function generateId(prefix = 'id') {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
       return `${prefix}_${crypto.randomUUID()}`;
@@ -41,7 +187,7 @@
 
     return {
       schemaVersion: SCHEMA_VERSION,
-      theme: 'dark',
+      theme: 'emerald',
       activePeriodId: initialPeriodId,
       periods: [
         {
@@ -91,7 +237,7 @@
       return createDefaultState();
     }
 
-    const theme = raw.theme === 'light' ? 'light' : 'dark';
+    const theme = normalizeThemeId(raw.theme);
     const rawPeriods = Array.isArray(raw.periods) ? raw.periods : [];
     const periods = rawPeriods
       .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim() !== '')
@@ -325,7 +471,7 @@
   }
 
   function setTheme(state, theme) {
-    state.theme = theme === 'light' ? 'light' : 'dark';
+    state.theme = normalizeThemeId(theme);
     saveState(state);
     return state.theme;
   }
@@ -362,6 +508,12 @@
 
     return sanitizeState(rawData);
   }
+
+  Pondera.Themes = {
+    CATALOG: THEME_CATALOG,
+    normalizeThemeId,
+    getThemeMeta
+  };
 
   Pondera.Storage = {
     STORAGE_KEY,

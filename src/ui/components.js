@@ -208,9 +208,99 @@
     });
   }
 
+  function renderThemeCardHtml(theme, active) {
+    const isActive = theme.id === active;
+    return `
+      <button
+        type="button"
+        class="theme-card ${isActive ? 'is-active' : ''}"
+        data-select-theme="${escapeHtml(theme.id)}"
+        role="radio"
+        aria-checked="${isActive ? 'true' : 'false'}"
+        title="${escapeHtml(theme.name)} — ${escapeHtml(theme.description)}"
+      >
+        <div class="theme-preview" style="background-color: ${theme.swatches.bg};" aria-hidden="true">
+          <div class="theme-preview-row">
+            <span class="theme-preview-card" style="background-color: ${theme.swatches.card};"></span>
+            <span class="theme-preview-accent" style="background-color: ${theme.swatches.accent};"></span>
+          </div>
+          <span class="theme-preview-bar" style="background-color: ${theme.swatches.accent};"></span>
+        </div>
+        <div class="theme-card-footer">
+          <div class="theme-card-meta">
+            <span class="theme-card-name">${escapeHtml(theme.name)}</span>
+            <span class="theme-card-mode">${escapeHtml(theme.modeLabel)}</span>
+          </div>
+          <span class="theme-card-check" ${isActive ? '' : 'hidden'} aria-hidden="true">
+            ${Pondera.Icons.check}
+          </span>
+        </div>
+      </button>
+    `;
+  }
+
+  function renderThemePickerHtml(activeThemeId) {
+    const active = Pondera.Themes.normalizeThemeId(activeThemeId);
+    const darkThemes = Pondera.Themes.CATALOG.filter((t) => t.mode === 'dark');
+    const lightThemes = Pondera.Themes.CATALOG.filter((t) => t.mode === 'light');
+
+    const renderGroup = (label, list) => `
+      <div class="theme-group">
+        <h4 class="theme-group-label">${escapeHtml(label)} (${list.length})</h4>
+        <div class="theme-grid">
+          ${list.map((theme) => renderThemeCardHtml(theme, active)).join('')}
+        </div>
+      </div>
+    `;
+
+    return `
+      <div class="theme-groups" role="radiogroup" aria-label="Selecionar tema visual">
+        ${renderGroup('Escuros', darkThemes)}
+        ${renderGroup('Claros', lightThemes)}
+      </div>
+    `;
+  }
+
+  function bindThemePicker(root, onSelectTheme) {
+    const cards = root.querySelectorAll('[data-select-theme]');
+    cards.forEach((card) => {
+      card.addEventListener('click', () => {
+        const nextId = card.getAttribute('data-select-theme');
+        if (typeof onSelectTheme === 'function') {
+          onSelectTheme(nextId);
+        }
+        cards.forEach((c) => {
+          const isMatch = c.getAttribute('data-select-theme') === nextId;
+          c.classList.toggle('is-active', isMatch);
+          c.setAttribute('aria-checked', isMatch ? 'true' : 'false');
+          const checkEl = c.querySelector('.theme-card-check');
+          if (checkEl) checkEl.hidden = !isMatch;
+        });
+      });
+    });
+  }
+
+  function openThemePickerModal({ activeThemeId, onSelectTheme }) {
+    openModal({
+      title: 'Aparência e temas',
+      bodyHtml: `
+        <p class="privacy-note" style="margin-bottom: 12px;">
+          Escolha o tema visual do Pondera. A troca acontece ao vivo sem perder suas notas.
+        </p>
+        ${renderThemePickerHtml(activeThemeId)}
+      `,
+      footerHtml: `<button type="button" class="btn btn-primary btn-sm" data-modal-done>Concluir</button>`,
+      onMount(root) {
+        bindThemePicker(root, onSelectTheme);
+        root.querySelector('[data-modal-done]').addEventListener('click', closeModal);
+      }
+    });
+  }
+
   function openSettingsHistoryModal({
     state,
     canInstallPWA,
+    onSelectTheme,
     onSelectPeriod,
     onCreatePeriod,
     onRenamePeriod,
@@ -267,6 +357,11 @@
       title: 'Histórico e configurações',
       bodyHtml: `
         <div class="settings-section">
+          <h3 class="settings-section-title">Aparência / Temas</h3>
+          ${renderThemePickerHtml(state.theme)}
+        </div>
+
+        <div class="settings-section">
           <h3 class="settings-section-title">Períodos letivos (Histórico)</h3>
           <p class="privacy-note" style="margin-bottom: 10px;">
             Cada período mantém suas próprias disciplinas e notas separadamente. Semestres anteriores nunca são sobrescritos.
@@ -308,6 +403,8 @@
         ${installSection}
       `,
       onMount(root) {
+        bindThemePicker(root, onSelectTheme);
+
         root.querySelectorAll('[data-select-period]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const id = btn.getAttribute('data-select-period');
@@ -370,6 +467,7 @@
     openConfirmModal,
     openTextPromptModal,
     openFormulaModal,
+    openThemePickerModal,
     openSettingsHistoryModal
   };
 })(typeof window !== 'undefined' ? window : globalThis);
