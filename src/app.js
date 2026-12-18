@@ -15,6 +15,25 @@
   let updateBannerDismissed = false;
   let isRefreshing = false;
   let installToastShown = false;
+  let lastSaveErrorToastAt = 0;
+
+  const SAVE_ERROR_MSG =
+    'Não foi possível salvar no dispositivo (armazenamento cheio ou bloqueado). Exporte um backup JSON.';
+
+  function showSaveErrorToast(throttleMs = 0) {
+    const now = Date.now();
+    if (throttleMs > 0 && now - lastSaveErrorToastAt < throttleMs) return;
+    lastSaveErrorToastAt = now;
+    Pondera.Components.showToast(SAVE_ERROR_MSG, 'error');
+  }
+
+  function checkLastSave(throttleMs = 0) {
+    if (typeof Pondera.Storage.getLastSaveSucceeded === 'function' && !Pondera.Storage.getLastSaveSucceeded()) {
+      showSaveErrorToast(throttleMs);
+      return false;
+    }
+    return true;
+  }
 
   function isStandaloneMode() {
     return (
@@ -144,7 +163,9 @@
       submitText: 'Criar disciplina',
       onSubmit(name) {
         const created = Pondera.Storage.createSubject(state, name, state.activePeriodId);
-        Pondera.Components.showToast(`"${created.name}" adicionada.`);
+        if (checkLastSave()) {
+          Pondera.Components.showToast(`"${created.name}" adicionada.`);
+        }
         openSubject(created.id);
       }
     });
@@ -161,7 +182,9 @@
         Pondera.Storage.updateSubjectName(state, subject.id, newName);
         const titleEl = document.getElementById('detail-subject-name');
         if (titleEl) titleEl.textContent = newName;
-        Pondera.Components.showToast('Nome atualizado.');
+        if (checkLastSave()) {
+          Pondera.Components.showToast('Nome atualizado.');
+        }
       }
     });
   }
@@ -175,7 +198,9 @@
       onConfirm() {
         Pondera.Storage.clearSubjectGrades(state, subject.id);
         render();
-        Pondera.Components.showToast('Notas limpas com sucesso.');
+        if (checkLastSave()) {
+          Pondera.Components.showToast('Notas limpas com sucesso.');
+        }
       }
     });
   }
@@ -188,7 +213,9 @@
       danger: true,
       onConfirm() {
         Pondera.Storage.deleteSubject(state, subject.id);
-        Pondera.Components.showToast(`"${subject.name}" excluída.`);
+        if (checkLastSave()) {
+          Pondera.Components.showToast(`"${subject.name}" excluída.`);
+        }
         openDashboard();
       }
     });
@@ -245,7 +272,11 @@
     if (saveBtn) {
       saveBtn.addEventListener('click', () => {
         const ev = Pondera.Math.evaluateSubject(subject.grades);
-        Pondera.Storage.saveState(state);
+        const saved = Pondera.Storage.saveState(state);
+        if (!saved) {
+          showSaveErrorToast();
+          return;
+        }
         if (ev.hasCoreErrors || ev.errors.af) {
           Pondera.Components.showToast('Salvo, mas há campos com notas inválidas para revisar.', 'error');
         } else {
@@ -261,6 +292,7 @@
 
       input.addEventListener('input', () => {
         Pondera.Storage.updateSubjectGrade(state, subject.id, field, input.value);
+        checkLastSave(2500);
         Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
       });
 
@@ -272,6 +304,7 @@
           if (formatted !== input.value) {
             input.value = formatted;
             Pondera.Storage.updateSubjectGrade(state, subject.id, field, formatted);
+            checkLastSave(2500);
           }
         }
       });
@@ -286,6 +319,7 @@
         const rawVal = workloadInput.value.trim();
         if (rawVal === '') {
           Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: null });
+          checkLastSave(2500);
           Pondera.Views.updateAttendanceOutputs(subject);
           return;
         }
@@ -296,11 +330,30 @@
         });
         if (!check.workloadError && check.workload !== null) {
           Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: check.workload });
+          checkLastSave(2500);
         }
         Pondera.Views.updateAttendanceOutputs(subject, {
           workload: rawVal,
           absenceLimitPct: limitPctInput ? limitPctInput.value : subject.absenceLimitPct
         });
+      });
+
+      workloadInput.addEventListener('blur', () => {
+        const rawVal = workloadInput.value.trim();
+        if (rawVal === '') {
+          Pondera.Views.updateAttendanceOutputs(subject);
+          return;
+        }
+        const check = Pondera.Math.evaluateAttendance({
+          workload: rawVal,
+          absenceLimitPct: subject.absenceLimitPct,
+          absences: subject.absences
+        });
+        if (check.workloadError || check.workload === null) {
+          workloadInput.value =
+            subject.workload !== null && subject.workload !== undefined ? String(subject.workload) : '';
+          Pondera.Views.updateAttendanceOutputs(subject);
+        }
       });
     }
 
@@ -316,6 +369,7 @@
           Pondera.Storage.updateSubjectAttendance(state, subject.id, {
             absenceLimitPct: check.absenceLimitPct
           });
+          checkLastSave(2500);
         }
         Pondera.Views.updateAttendanceOutputs(subject, {
           workload: workloadInput ? workloadInput.value : subject.workload,
@@ -345,6 +399,7 @@
         const preset = Number(chip.getAttribute('data-workload-preset'));
         if (workloadInput) workloadInput.value = String(preset);
         Pondera.Storage.updateSubjectAttendance(state, subject.id, { workload: preset });
+        checkLastSave(2500);
         Pondera.Views.updateAttendanceOutputs(subject);
       });
     });
@@ -352,6 +407,7 @@
     const adjustAbsences = (delta) => {
       const next = Math.max(0, (subject.absences || 0) + delta);
       Pondera.Storage.updateSubjectAttendance(state, subject.id, { absences: next });
+      checkLastSave(2500);
       Pondera.Views.updateAttendanceOutputs(subject);
     };
 
@@ -374,7 +430,9 @@
           onConfirm() {
             Pondera.Storage.resetSubjectAbsences(state, subject.id);
             Pondera.Views.updateAttendanceOutputs(subject);
-            Pondera.Components.showToast('Contador de faltas zerado.');
+            if (checkLastSave()) {
+              Pondera.Components.showToast('Contador de faltas zerado.');
+            }
           }
         });
       });
@@ -388,18 +446,20 @@
         const val = noteInput.value.slice(0, 300);
         if (val !== noteInput.value) noteInput.value = val;
         Pondera.Storage.updateSubjectNote(state, subject.id, val);
+        checkLastSave(2500);
         if (noteCounter) noteCounter.textContent = `${val.length}/300`;
       });
     }
   }
 
   function exportBackup() {
-    const nowIso = new Date().toISOString();
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
     Pondera.Storage.setLastBackupAt(state, nowIso);
     const json = Pondera.Storage.exportBackupJson(state);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const dateStamp = nowIso.slice(0, 10);
+    const dateStamp = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
     const link = document.createElement('a');
     link.href = url;
     link.download = `pondera-backup-${dateStamp}.json`;
@@ -439,10 +499,14 @@
             if (!state.lastBackupAt && preservedLastBackup) {
               state.lastBackupAt = preservedLastBackup;
             }
-            Pondera.Storage.saveState(state);
+            const saved = Pondera.Storage.saveState(state);
             applyTheme(state.theme);
             openDashboard();
-            Pondera.Components.showToast('Backup importado com sucesso.');
+            if (!saved) {
+              showSaveErrorToast();
+            } else {
+              Pondera.Components.showToast('Backup importado com sucesso.');
+            }
           }
         });
       } catch (err) {
@@ -588,7 +652,9 @@
         const created = Pondera.Storage.createPeriod(state, name, true);
         Pondera.Components.closeModal();
         openDashboard();
-        Pondera.Components.showToast(`Período "${created.name}" criado.`);
+        if (checkLastSave()) {
+          Pondera.Components.showToast(`Período "${created.name}" criado.`);
+        }
       },
       onRenamePeriod(periodId) {
         const period = state.periods.find((p) => p.id === periodId);
@@ -602,7 +668,9 @@
           onSubmit(newName) {
             Pondera.Storage.renamePeriod(state, periodId, newName);
             render();
-            Pondera.Components.showToast('Período renomeado.');
+            if (checkLastSave()) {
+              Pondera.Components.showToast('Período renomeado.');
+            }
           }
         });
       },
@@ -610,15 +678,23 @@
         const period = state.periods.find((p) => p.id === periodId);
         if (!period) return;
         const count = state.subjects.filter((s) => s.periodId === periodId).length;
+        const countMsg =
+          count === 1
+            ? 'A 1 disciplina e notas vinculadas a este período também serão apagadas.'
+            : count > 1
+            ? `As ${count} disciplinas e notas vinculadas a este período também serão apagadas.`
+            : 'Este período não possui disciplinas cadastradas.';
         Pondera.Components.openConfirmModal({
           title: 'Excluir período letivo?',
-          message: `Deseja excluir "${period.name}"? ${count > 0 ? `As ${count} disciplinas e notas vinculadas a este período também serão apagadas.` : 'Este período não possui disciplinas cadastradas.'}`,
+          message: `Deseja excluir "${period.name}"? ${countMsg}`,
           confirmText: 'Excluir período',
           danger: true,
           onConfirm() {
             Pondera.Storage.deletePeriod(state, periodId);
             openDashboard();
-            Pondera.Components.showToast('Período excluído.');
+            if (checkLastSave()) {
+              Pondera.Components.showToast('Período excluído.');
+            }
           }
         });
       }
@@ -706,6 +782,14 @@
             resolve(val);
           };
           const timer = setTimeout(() => finish(false), 4000);
+          if (installing.state === 'installed') {
+            clearTimeout(timer);
+            return finish(true);
+          }
+          if (installing.state === 'redundant') {
+            clearTimeout(timer);
+            return finish(false);
+          }
           installing.addEventListener('statechange', () => {
             if (installing.state === 'installed') {
               clearTimeout(timer);
@@ -755,6 +839,7 @@
 
   function handleUpdatePreferences(patch) {
     Pondera.Storage.updatePreferences(state, patch);
+    checkLastSave(2500);
     if (Object.prototype.hasOwnProperty.call(patch, 'showExactDetails') && currentView === 'detail' && activeSubjectId) {
       const subject = state.subjects.find((s) => s.id === activeSubjectId);
       if (subject) {
@@ -767,8 +852,8 @@
   }
 
   function openSettings() {
-    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.13.0';
-    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v13';
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.14.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v14';
     const repoUrl = Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera';
 
     Pondera.Components.openSettingsModal({
@@ -865,7 +950,7 @@
         window.location.reload();
       });
 
-      window.addEventListener('load', () => {
+      const registerSW = () => {
         navigator.serviceWorker
           .register('./sw.js')
           .then((registration) => {
@@ -894,7 +979,13 @@
           .catch((err) => {
             console.warn('Pondera SW registration skipped:', err);
           });
-      });
+      };
+
+      if (document.readyState === 'complete') {
+        registerSW();
+      } else {
+        window.addEventListener('load', registerSW);
+      }
     }
   }
 

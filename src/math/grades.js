@@ -473,6 +473,7 @@
       ? `${formatExactGrade(msParcialExact)} → ${formatGrade(msParcial)}`
       : formatGrade(msParcial);
     const partialFormulaText = `Prévia (vazios = 0): ((${formatGrade(zeroSim.n1Rounded)} × 2) + (${formatGrade(zeroSim.n2Rounded)} × 3)) ÷ 5 = ${partialFormulaResult}`;
+    const partialFormulaTextNoExact = `Prévia (vazios = 0): ((${formatGrade(zeroSim.n1Rounded)} × 2) + (${formatGrade(zeroSim.n2Rounded)} × 3)) ÷ 5 = ${formatGrade(msParcial)}`;
 
     return {
       filledCount,
@@ -495,6 +496,7 @@
       neededForDirect,
       neededForAF,
       partialFormulaText,
+      partialFormulaTextNoExact,
       guidance: {
         type: guidanceType,
         message,
@@ -669,16 +671,20 @@
 
     // Fórmula preenchida para transparência do cálculo (reflete N1 e N2 arredondadas usadas na cascata)
     let formulaText = 'MS = ((N1 × 2) + (N2 × 3)) ÷ 5';
+    let formulaTextNoExact = formulaText;
     if (n1 !== null && n2 !== null && msExact !== null && ms !== null) {
       const msResult = differsFromRounded(msExact, ms)
         ? `${formatExactGrade(msExact)} → ${formatGrade(ms)}`
         : formatGrade(ms);
       formulaText = `((${formatGrade(n1)} × 2) + (${formatGrade(n2)} × 3)) ÷ 5 = ${msResult}`;
+      formulaTextNoExact = `((${formatGrade(n1)} × 2) + (${formatGrade(n2)} × 3)) ÷ 5 = ${formatGrade(ms)}`;
     } else if (partial) {
       formulaText = partial.partialFormulaText;
+      formulaTextNoExact = partial.partialFormulaTextNoExact;
     }
 
     let finalFormulaText = 'MF = (MS + AF) ÷ 2';
+    let finalFormulaTextNoExact = finalFormulaText;
     if (needsAF && ms !== null && mfExact !== null && mf !== null && values.af !== null) {
       const afDisplay = differsFromRounded(values.af, roundHalfUp1(values.af))
         ? formatExactGrade(values.af)
@@ -687,6 +693,7 @@
         ? `${formatExactGrade(mfExact)} → ${formatGrade(mf)}`
         : formatGrade(mf);
       finalFormulaText = `(${formatGrade(ms)} + ${afDisplay}) ÷ 2 = ${mfResult}`;
+      finalFormulaTextNoExact = `(${formatGrade(ms)} + ${afDisplay}) ÷ 2 = ${formatGrade(mf)}`;
     }
 
     return {
@@ -716,7 +723,9 @@
       finalStatusLabel,
       guidance,
       formulaText,
-      finalFormulaText
+      formulaTextNoExact,
+      finalFormulaText,
+      finalFormulaTextNoExact
     };
   }
 
@@ -907,7 +916,13 @@
     const todayCivil = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const diffDays = Math.round((todayCivil.getTime() - backupCivil.getTime()) / 86400000);
 
-    if (diffDays <= 0) {
+    if (diffDays < 0) {
+      const dd = String(backupDate.getDate()).padStart(2, '0');
+      const mo = String(backupDate.getMonth() + 1).padStart(2, '0');
+      const yyyy = backupDate.getFullYear();
+      return `Último backup: ${dd}/${mo}/${yyyy}`;
+    }
+    if (diffDays === 0) {
       const hh = String(backupDate.getHours()).padStart(2, '0');
       const mm = String(backupDate.getMinutes()).padStart(2, '0');
       return `Último backup: hoje às ${hh}:${mm}`;
@@ -1047,7 +1062,10 @@
         lines.push(`  Faltas: ${att.absences}/${att.maxAbsences} (${attSuffix})`);
       }
 
-      const trimmedNote = typeof subject.note === 'string' ? subject.note.trim() : '';
+      const trimmedNote =
+        typeof subject.note === 'string'
+          ? subject.note.trim().replace(/\s*\n+\s*/g, ' ')
+          : '';
       if (trimmedNote) {
         lines.push(`  Obs.: ${trimmedNote}`);
       }

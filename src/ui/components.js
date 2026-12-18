@@ -417,7 +417,7 @@
     onInstallPWA,
     onRequestResetApp
   }) {
-    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.13.0');
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.14.0');
     const resolvedCache = cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '');
     const cacheLabel = formatCacheShortLabel(resolvedCache);
     const sourceUrl = repoUrl || (Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera');

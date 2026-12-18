@@ -524,6 +524,7 @@
               id="input-workload"
               class="grade-input"
               placeholder="Ex.: 80"
+              maxlength="5"
               value="${subject.workload !== null && subject.workload !== undefined ? escapeHtml(subject.workload) : ''}"
               autocomplete="off"
             >
@@ -648,6 +649,7 @@
     const { escapeHtml } = Pondera.Components;
     const {
       evaluateSubject,
+      roundHalfUp1,
       formatGrade,
       formatExactGrade,
       formatMissingList,
@@ -879,17 +881,25 @@
           </div>
         `;
       } else if (afApproved) {
+        const afDisplay =
+          ev.values.af !== null && differsFromRounded(ev.values.af, roundHalfUp1(ev.values.af))
+            ? formatExactGrade(ev.values.af)
+            : formatGrade(ev.values.af);
         guidanceSlot.innerHTML = `
           <div class="guidance-box guidance-box--success">
             ${icons.checkCircle}
-            <span>Aprovado na Avaliação Final! MS ${formatGrade(ev.ms)} + AF ${formatGrade(ev.values.af)} → Média Final (MF) ${formatGrade(ev.mf)}.</span>
+            <span>Aprovado na Avaliação Final! MS ${formatGrade(ev.ms)} + AF ${afDisplay} → Média Final (MF) ${formatGrade(ev.mf)}.</span>
           </div>
         `;
       } else if (afFailed) {
+        const afDisplay =
+          ev.values.af !== null && differsFromRounded(ev.values.af, roundHalfUp1(ev.values.af))
+            ? formatExactGrade(ev.values.af)
+            : formatGrade(ev.values.af);
         guidanceSlot.innerHTML = `
           <div class="guidance-box guidance-box--error">
             ${icons.alert}
-            <span>Reprovado na Avaliação Final. MS ${formatGrade(ev.ms)} + AF ${formatGrade(ev.values.af)} → Média Final (MF) ${formatGrade(ev.mf)} (mínimo 5,0).</span>
+            <span>Reprovado na Avaliação Final. MS ${formatGrade(ev.ms)} + AF ${afDisplay} → Média Final (MF) ${formatGrade(ev.mf)} (mínimo 5,0).</span>
           </div>
         `;
       } else if (ev.statusCode === 'failed') {
@@ -960,7 +970,9 @@
             ev.requiredAF.afMinArredondada < ev.requiredAF.afMinConservadora - 1e-6;
           if (hasLowerRounded) {
             reqRoundedNote.hidden = false;
-            reqRoundedNote.textContent = `Se a MF também arredondar (half-up): ${formatGrade(ev.requiredAF.afMinArredondada)} → ${formatExactGrade(ev.requiredAF.mfWithArredExact)} (${formatGrade(ev.requiredAF.mfWithArred)}).`;
+            reqRoundedNote.textContent = showExact
+              ? `Se a MF também arredondar (half-up): ${formatGrade(ev.requiredAF.afMinArredondada)} → ${formatExactGrade(ev.requiredAF.mfWithArredExact)} (${formatGrade(ev.requiredAF.mfWithArred)}).`
+              : `Com arredondamento da MF (half-up): ${formatGrade(ev.requiredAF.afMinArredondada)} fecha ${formatGrade(ev.requiredAF.mfWithArred)}.`;
           } else {
             reqRoundedNote.hidden = true;
             reqRoundedNote.textContent = '';
@@ -988,7 +1000,7 @@
         }
 
         if (mfFormula) {
-          mfFormula.textContent = ev.finalFormulaText;
+          mfFormula.textContent = showExact ? ev.finalFormulaText : ev.finalFormulaTextNoExact;
         }
 
         if (afBadge) {
@@ -1100,7 +1112,7 @@
       }
     }
 
-    if (formulaEl) formulaEl.textContent = ev.formulaText;
+    if (formulaEl) formulaEl.textContent = showExact ? ev.formulaText : ev.formulaTextNoExact;
 
     if (rowResMf && resMf) {
       if (ev.needsAF) {

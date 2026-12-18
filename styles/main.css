@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Pondera — Design System (7 Themes: emerald, obsidian, midnight, amethyst,
-   arctic, light, paper). Minimalist, precise, mobile-first, high legibility.
+   Pondera — Design System (14 Themes: 8 dark + 6 light).
+   Minimalist, precise, mobile-first, high legibility.
    ========================================================================== */
 
 /* 1. Esmeralda (Atual / Padrão — também compatível com legado "dark") */
@@ -345,6 +345,8 @@
   --accent-soft: rgba(184, 91, 112, 0.16);
   --accent-border: rgba(212, 122, 142, 0.34);
   --accent-text-on: #ffffff;
+  --btn-primary-bg: #9f495d;
+  --btn-primary-hover: #883b4d;
   --meter-max-bg: rgba(212, 122, 142, 0.24);
   --danger-text-on: #1f0404;
 
@@ -450,6 +452,8 @@
   --accent-soft: rgba(5, 150, 105, 0.1);
   --accent-border: rgba(5, 150, 105, 0.28);
   --accent-text-on: #ffffff;
+  --btn-primary-bg: #047857;
+  --btn-primary-hover: #065f46;
   --meter-max-bg: rgba(5, 150, 105, 0.16);
   --danger-text-on: #ffffff;
 
@@ -475,7 +479,7 @@
   --toast-text: #f1f6f4;
 }
 
-/* 7. Papel (Claro suave) */
+/* 10. Papel (Claro suave) */
 [data-theme="paper"] {
   --bg-base: #f7f4ee;
   --bg-header: rgba(247, 244, 238, 0.92);
@@ -837,6 +841,7 @@ button {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
   cursor: pointer;
   border-radius: 12px;
   padding: 2px 6px 2px 2px;
@@ -896,6 +901,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -1054,7 +1060,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 
@@ -1104,14 +1111,14 @@ button {
 }
 
 .btn-primary {
-  background-color: var(--accent);
+  background-color: var(--btn-primary-bg, var(--accent));
   color: var(--accent-text-on);
-  border-color: var(--accent);
+  border-color: var(--btn-primary-bg, var(--accent));
 }
 
 .btn-primary:hover {
-  background-color: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background-color: var(--btn-primary-hover, var(--accent-hover));
+  border-color: var(--btn-primary-hover, var(--accent-hover));
 }
 
 .btn-secondary {
@@ -1435,7 +1442,7 @@ body.has-update-banner .fab-wrap {
   height: 50px;
   padding: 0 18px;
   border-radius: 999px;
-  background-color: var(--accent);
+  background-color: var(--btn-primary-bg, var(--accent));
   color: var(--accent-text-on);
   border: 1px solid var(--accent-mint);
   font-size: 0.9rem;
@@ -1445,7 +1452,7 @@ body.has-update-banner .fab-wrap {
 }
 
 .fab-btn:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--btn-primary-hover, var(--accent-hover));
 }
 
 .fab-btn:active {
@@ -2167,6 +2174,24 @@ body.has-update-banner .fab-wrap {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+@media (max-width: 360px) {
+  .hero-top {
+    flex-wrap: wrap;
+  }
+
+  .card-head {
+    flex-wrap: wrap;
+  }
+
+  .weight-pill {
+    white-space: nowrap;
+  }
+
+  .detail-secondary-actions {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ==========================================================================

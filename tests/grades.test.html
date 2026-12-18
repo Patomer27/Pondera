@@ -557,6 +557,60 @@
         assertEqual(restored.subjects[0].note, '', 'default note');
       });
 
+      // 41. formatLastBackupLabel com data futura (diffDays < 0)
+      test('Último backup: data futura exibe dd/mm/aaaa em vez de "hoje"', () => {
+        const now = new Date(2026, 11, 18, 10, 0, 0);
+        const future = new Date(2030, 4, 10, 14, 30, 0).toISOString();
+        assertEqual(M.formatLastBackupLabel(future, now), 'Último backup: 10/05/2030', 'data futura formatada');
+      });
+
+      // 42. formatSemesterSummaryText sanitiza quebras de linha em Obs.
+      test('Resumo do semestre sanitiza quebras de linha na anotação sem quebrar indentação', () => {
+        const subjects = [
+          {
+            name: 'Cálculo II',
+            grades: { n1Av1: '7,0', n1Av2: '7,0', n2Av1: '7,0', n2Av2: '7,0' },
+            workload: null, absenceLimitPct: 25, absences: 0,
+            note: 'Linha 1\nLinha 2\n\n  Linha 3  '
+          }
+        ];
+        const text = M.formatSemesterSummaryText('2026.2', subjects, 'created');
+        assertEqual(text.includes('  Obs.: Linha 1 Linha 2 Linha 3'), true, 'Obs. em linha única');
+        assertEqual(text.includes('Obs.: Linha 1\n'), false, 'sem quebra crua em Obs.');
+      });
+
+      // 43. Fórmulas sem detalhes exatos (showExactDetails === false)
+      test('Fórmulas simplificadas omitem seta/valor intermediário mantendo resultados arredondados', () => {
+        const evCalc = M.evaluateSubject({ n1Av1: '4,0', n1Av2: '4,9', n2Av1: '6,5', n2Av2: '7,0', af: '4,0' });
+        assertEqual(evCalc.formulaText, '((4,5 × 2) + (6,8 × 3)) ÷ 5 = 5,88 → 5,9', 'formulaText com exato');
+        assertEqual(evCalc.formulaTextNoExact, '((4,5 × 2) + (6,8 × 3)) ÷ 5 = 5,9', 'formulaTextNoExact sem seta');
+        assertEqual(evCalc.finalFormulaText, '(5,9 + 4,0) ÷ 2 = 4,95 → 5,0', 'finalFormulaText com exato');
+        assertEqual(evCalc.finalFormulaTextNoExact, '(5,9 + 4,0) ÷ 2 = 5,0', 'finalFormulaTextNoExact sem seta');
+
+        const evPartial = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '5,0', n2Av2: '' });
+        assertEqual(evPartial.formulaText.includes('→'), true, 'parcial com seta');
+        assertEqual(evPartial.formulaTextNoExact.includes('→'), false, 'parcial sem seta');
+        assertEqual(evPartial.formulaTextNoExact.endsWith('= 4,0'), true, 'parcial termina em 4,0');
+      });
+
+      // 44. saveState retorna false e marca getLastSaveSucceeded = false quando localStorage falha
+      test('saveState trata QuotaExceededError retornando false e atualizando getLastSaveSucceeded', () => {
+        const origSetItem = Storage.prototype.setItem;
+        const origConsoleError = console.error;
+        try {
+          console.error = () => {};
+          Storage.prototype.setItem = () => {
+            throw new Error('QuotaExceededError');
+          };
+          const ok = S.saveState(S.createDefaultState());
+          assertEqual(ok, false, 'saveState retorna false');
+          assertEqual(S.getLastSaveSucceeded(), false, 'getLastSaveSucceeded false');
+        } finally {
+          Storage.prototype.setItem = origSetItem;
+          console.error = origConsoleError;
+        }
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');

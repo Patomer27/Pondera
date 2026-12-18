@@ -10,8 +10,8 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.13.0';
-  const CACHE_VERSION = 'pondera-cache-v13';
+  const APP_VERSION = '1.14.0';
+  const CACHE_VERSION = 'pondera-cache-v14';
   const APP_URL = 'https://patomer27.github.io/pondera/';
   const REPO_URL = 'https://github.com/Patomer27/pondera';
   const MAX_NOTE_LENGTH = 300;
@@ -354,12 +354,20 @@
     }
   }
 
+  let lastSaveSucceeded = true;
+
+  function getLastSaveSucceeded() {
+    return lastSaveSucceeded;
+  }
+
   function saveState(state) {
     try {
       const clean = sanitizeState(state);
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+      lastSaveSucceeded = true;
       return true;
     } catch (err) {
+      lastSaveSucceeded = false;
       console.error('Pondera: erro ao salvar dados localmente.', err);
       return false;
     }
@@ -625,6 +633,7 @@
     createDefaultState,
     loadState,
     saveState,
+    getLastSaveSucceeded,
     createSubject,
     updateSubjectName,
     updateSubjectGrade,
