@@ -10,6 +10,8 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
+  const APP_VERSION = '1.11.0';
+  const CACHE_VERSION = 'pondera-cache-v11';
 
   const THEME_CATALOG = [
     // Escuros (8)
@@ -508,6 +510,11 @@
 
     return sanitizeState(rawData);
   }
+
+  Pondera.Meta = {
+    APP_VERSION,
+    CACHE_VERSION
+  };
 
   Pondera.Themes = {
     CATALOG: THEME_CATALOG,

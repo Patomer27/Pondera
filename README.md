@@ -1,46 +1,107 @@
-# Pondera — Calculadora e Gerenciador de Médias Acadêmicas (PWA)
+# Pondera
 
-Aplicativo mobile-first (Progressive Web App) para cálculo instantâneo e gerenciamento de disciplinas e notas acadêmicas, 100% offline e privado.
+Aplicativo web instalável (PWA) feito para acompanhar médias semestrais, metas de prova e controle de faltas seguindo as regras do **IFCE (Q-Acadêmico)**. Funciona direto no navegador e também offline no celular, sem cadastro e sem enviar seus dados para servidores externos.
 
-## Regras Matemáticas (Padrão IFCE / Q-Acadêmico)
+**Acesse agora:** https://patomer27.github.io/pondera/
 
-- **Entradas (`AV1`, `AV2` e `AF`):** aceitam notas de `0` a `10` com até 2 casas decimais, sem arredondar o valor digitado.
-- **Arredondamento em cascata (1 casa decimal — *half-up*):** cada etapa (`N1`, `N2`, `MS` e `MF`) é arredondada para 1 casa decimal (centésimas `≥ 5` arredondam para cima; `< 5` mantêm a primeira casa) antes de ser usada no cálculo seguinte — fiel ao Q-Acadêmico do IFCE. Quando o valor imediatamente anterior ao arredondamento difere do exibido, ele aparece discretamente na tela da disciplina (`Exato: ...`).
-- **Etapa N1 (Peso 2):** `N1 = round1((AV1 + AV2) / 2)`
-- **Etapa N2 (Peso 3):** `N2 = round1((AV1 + AV2) / 2)`
-- **Média Semestral (MS):** calculada com `N1` e `N2` já arredondadas (`MS = round1(((N1 × 2) + (N2 × 3)) / 5)`).
-- **Critérios de aprovação (sobre `MS` arredondada):**
-  - `MS ≥ 7,0` → Aprovado diretamente
-  - `3,0 ≤ MS < 7,0` → Avaliação Final (AF)
-  - `MS < 3,0` → Reprovado diretamente
+---
+
+## Principais funcionalidades
+
+- **Cálculo fiel ao Q-Acadêmico:** calcula `N1`, `N2`, Média Semestral (`MS`) e Avaliação Final (`AF` / `MF`) com arredondamento em cascata (*half-up* para 1 casa decimal), mostrando discretamente o valor exato quando ele difere do arredondado.
+- **Prévia ao vivo com notas parciais:** basta digitar 1, 2 ou 3 notas para acompanhar a `MS` parcial, a `MS` máxima possível, quais avaliações ainda faltam e quanto precisa tirar nas provas restantes (além da meta para fechar `N1` ou `N2` com `7,0`).
+- **Comparativo na Avaliação Final:** destaca o critério seguro (`10,0 − MS`) e mostra em segundo plano a nota mínima caso a `MF` também conte com arredondamento *half-up*.
+- **Controle de faltas por carga horária:** aceita qualquer carga horária (com atalhos rápidos para `40`, `60`, `80` e `100` aulas), percentual de limite editável (padrão `25%`), contador `+1`, `+2` e `−1`, barra visual e percentual de frequência em tempo real.
+- **14 temas visuais (8 escuros e 6 claros):** troca instantânea sem recarregar a página, com sincronização da barra do navegador no celular e carregamento sem piscada de cor.
+- **Períodos letivos e backup local:** organize disciplinas por semestre sem sobrescrever períodos anteriores e exporte ou importe tudo em JSON quando trocar de aparelho.
+- **PWA offline com aviso de atualização:** instalável na tela inicial e com notificação discreta para recarregar quando uma nova versão estiver pronta.
+
+---
+
+## Como funcionam as regras de cálculo
+
+Cada etapa é arredondada para **1 casa decimal** pelo critério matemático padrão (*half-up*: centésimas `≥ 5` sobem; `< 5` mantêm a casa decimal) antes de entrar na etapa seguinte:
+
+- **Etapa N1 (peso 2):** `N1 = arred1((AV1 + AV2) ÷ 2)`
+- **Etapa N2 (peso 3):** `N2 = arred1((AV1 + AV2) ÷ 2)`
+- **Média Semestral (MS):** `MS = arred1(((N1 × 2) + (N2 × 3)) ÷ 5)`
+- **Situação semestral (sobre `MS` arredondada):**
+  - `MS ≥ 7,0` — Aprovado diretamente
+  - `3,0 ≤ MS < 7,0` — Avaliação Final (`AF`)
+  - `MS < 3,0` — Reprovado diretamente
 - **Avaliação Final (quando aplicável):**
-  - `AF necessária = 10,0 − MS` (critério conservador usando `MS` arredondada, limitada ao intervalo `0,0..10,0`)
-  - `MF = (MS + AF) / 2`, arredondada para 1 casa decimal (aprovado se `MF ≥ 5,0`)
+  - **Meta segura na AF:** `10,0 − MS`
+  - **Média Final (MF):** `MF = arred1((MS + AF) ÷ 2)` — aprovado com `MF ≥ 5,0`
 
-## Estrutura do Projeto
+### Exemplo prático
 
-- `index.html` — Shell da aplicação e metadados PWA
-- `manifest.webmanifest` / `sw.js` — Instalação na tela inicial e cache offline
-- `styles/main.css` — Tema OLED escuro (`#080D0B`) e tema claro com acentos esmeralda/menta
-- `src/math/grades.js` — Motor matemático puro e validações
-- `src/storage/store.js` — Armazenamento local (`localStorage`), períodos letivos e backup JSON
-- `src/ui/icons.js`, `src/ui/components.js`, `src/ui/views.js` — Componentes e telas
-- `src/app.js` — Controlador reativo e registro do PWA
-- `tests/grades.test.html` — Suíte de testes unitários
-- `serve.ps1` — Servidor HTTP local em PowerShell (sem dependências)
+Com `N1 (4,0 e 4,9)` e `N2 (6,5 e 7,0)`:
 
-## Como executar localmente no Windows
+1. `N1` bruta = `4,45` → arredonda para **`4,5`**
+2. `N2` bruta = `6,75` → arredonda para **`6,8`**
+3. `MS` bruta = `((4,5 × 2) + (6,8 × 3)) ÷ 5 = 5,88` → arredonda para **`5,9`** (**Avaliação Final**)
+4. Meta segura na AF = `10,0 − 5,9 =` **`4,1`** (com `4,0`, a `MF` bruta fica em `4,95`, arredondando para `5,0`)
 
-1. **Modo rápido (sem servidor):** abra `index.html` diretamente no navegador (Chrome, Edge ou Firefox).
-2. **Modo PWA completo (com Service Worker):** execute no PowerShell dentro da pasta do projeto:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\serve.ps1
-   ```
-   Depois acesse `http://localhost:8080` (e `http://localhost:8080/tests/grades.test.html` para rodar os testes).
+---
 
-## Como instalar no celular Android (PWA)
+## Como instalar no celular
 
-1. Publique a pasta do projeto em um serviço gratuito com HTTPS (como **GitHub Pages**, **Netlify Drop** ou **Cloudflare Pages**).
-2. Abra o link no **Google Chrome** no Android.
-3. Toque no menu (`⋮`) → **Adicionar à tela inicial** (ou **Instalar aplicativo**).
-4. O **Pondera** abrirá em tela cheia como aplicativo nativo e funcionará totalmente offline.
+### Android (Google Chrome)
+1. Abra https://patomer27.github.io/pondera/ no Chrome.
+2. Toque no menu (`⋮`) no canto superior direito e escolha **Adicionar à tela inicial** ou **Instalar aplicativo** (também disponível em **Configurações** dentro do app quando o navegador oferecer o atalho).
+
+### iPhone / iPad (Safari)
+1. Abra https://patomer27.github.io/pondera/ no Safari.
+2. Toque no botão **Compartilhar** e selecione **Adicionar à Tela de Início**.
+
+---
+
+## Privacidade
+
+Todas as disciplinas, notas, faltas, semestres e preferências de tema ficam salvos apenas no navegador do seu dispositivo via `localStorage`. Não existe login, rastreamento nem envio de dados para servidores externos. Para trocar de celular ou navegador, use **Configurações → Dados e backup** para exportar e importar um arquivo `.json`.
+
+---
+
+## Como executar localmente e rodar os testes
+
+O projeto não depende de etapas de build nem de pacotes externos (HTML, CSS e JavaScript puro):
+
+- **Uso rápido:** abra `index.html` diretamente no navegador.
+- **Com servidor local (para testar o Service Worker e o PWA):**
+  - No Windows (PowerShell), execute na raiz do projeto:
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File .\serve.ps1
+    ```
+  - Ou use qualquer servidor estático de sua preferência (como `Live Server` ou `npx serve`).
+  - Acesse `http://localhost:8080/`.
+- **Testes automatizados:** abra `tests/grades.test.html` (ou `http://localhost:8080/tests/grades.test.html`) para executar a suíte de **36 testes** que cobrem arredondamento em cascata, metas parciais, comparativo da AF, controle de faltas e backup JSON.
+
+---
+
+## Estrutura de pastas
+
+```text
+.
+├── index.html               # Estrutura principal, metadados PWA e inicialização de tema
+├── manifest.webmanifest     # Manifesto de instalação do PWA
+├── sw.js                    # Service Worker (cache offline, SKIP_WAITING e GET_VERSION)
+├── serve.ps1                # Servidor HTTP estático local em PowerShell
+├── icons/
+│   ├── icon.svg             # Ícone vetorial
+│   ├── icon-192.png         # Ícone PWA 192×192
+│   └── icon-512.png         # Ícone PWA 512×512
+├── styles/
+│   └── main.css             # Layout mobile-first e paleta dos 14 temas
+├── src/
+│   ├── app.js               # Controlador principal, eventos e ciclo de vida do PWA
+│   ├── math/
+│   │   └── grades.js        # Regras de cálculo, projeções parciais, AF e frequência
+│   ├── storage/
+│   │   └── store.js         # Catálogo de temas, metadados de versão, localStorage e backup JSON
+│   └── ui/
+│       ├── icons.js         # Ícones SVG minimalistas
+│       ├── components.js    # Modais (Temas, Configurações, Fórmulas e confirmações) e toasts
+│       └── views.js         # Telas "Minhas Disciplinas" e detalhes da disciplina
+└── tests/
+    └── grades.test.html     # Suíte de 36 testes automatizados no navegador
+```

@@ -282,7 +282,7 @@
 
   function openThemePickerModal({ activeThemeId, onSelectTheme }) {
     openModal({
-      title: 'Aparência e temas',
+      title: 'Temas',
       bodyHtml: `
         <p class="privacy-note" style="margin-bottom: 12px;">
           Escolha o tema visual do Pondera. A troca acontece ao vivo sem perder suas notas.
@@ -297,10 +297,18 @@
     });
   }
 
+  function formatCacheShortLabel(cacheName) {
+    if (!cacheName || typeof cacheName !== 'string') return 'cache local';
+    const match = cacheName.match(/v\d+$/i);
+    return match ? `cache ${match[0].toLowerCase()}` : cacheName;
+  }
+
   function openSettingsHistoryModal({
     state,
     canInstallPWA,
-    onSelectTheme,
+    appVersion,
+    cacheName,
+    onOpenThemePicker,
     onSelectPeriod,
     onCreatePeriod,
     onRenamePeriod,
@@ -309,6 +317,7 @@
     onTriggerImport,
     onInstallPWA
   }) {
+    const activeThemeMeta = Pondera.Themes.getThemeMeta(state.theme);
     const periodItemsHtml = state.periods
       .map((period) => {
         const periodSubjects = state.subjects.filter((s) => s.periodId === period.id);
@@ -353,14 +362,12 @@
       `
       : '';
 
-    openModal({
-      title: 'Histórico e configurações',
-      bodyHtml: `
-        <div class="settings-section">
-          <h3 class="settings-section-title">Aparência / Temas</h3>
-          ${renderThemePickerHtml(state.theme)}
-        </div>
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.0.0');
+    const cacheLabel = formatCacheShortLabel(cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : ''));
 
+    openModal({
+      title: 'Configurações',
+      bodyHtml: `
         <div class="settings-section">
           <h3 class="settings-section-title">Períodos letivos (Histórico)</h3>
           <p class="privacy-note" style="margin-bottom: 10px;">
@@ -384,7 +391,7 @@
         </div>
 
         <div class="settings-section">
-          <h3 class="settings-section-title">Backup e privacidade</h3>
+          <h3 class="settings-section-title">Dados e backup</h3>
           <p class="privacy-note">
             Suas notas ficam salvas localmente apenas neste dispositivo, sem login e sem envio a servidores externos. Exporte um backup em JSON para transferir seus dados para outro celular ou navegador.
           </p>
@@ -400,10 +407,48 @@
           </div>
         </div>
 
+        <div class="settings-section">
+          <h3 class="settings-section-title">Aparência</h3>
+          <div class="settings-theme-row">
+            <div class="settings-theme-info">
+              <span
+                class="settings-theme-swatch"
+                style="background-color: ${activeThemeMeta.swatches.bg};"
+                aria-hidden="true"
+              >
+                <span
+                  class="settings-theme-swatch-dot"
+                  style="background-color: ${activeThemeMeta.swatches.accent};"
+                ></span>
+              </span>
+              <div class="settings-theme-copy">
+                <span class="settings-theme-name" id="out-settings-theme-label">${escapeHtml(activeThemeMeta.name)} • ${escapeHtml(activeThemeMeta.modeLabel)}</span>
+                <span class="settings-theme-mode">${escapeHtml(activeThemeMeta.description)}</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-settings-open-themes">
+              Trocar
+            </button>
+          </div>
+        </div>
+
         ${installSection}
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">Sobre / Versão</h3>
+          <div class="settings-version-bar">
+            <span class="settings-version-main" id="out-app-version">Versão ${escapeHtml(versionLabel)}</span>
+            <span class="settings-version-cache" id="out-app-cache-version">${escapeHtml(cacheLabel)}</span>
+          </div>
+        </div>
       `,
       onMount(root) {
-        bindThemePicker(root, onSelectTheme);
+        const openThemesBtn = root.querySelector('#btn-settings-open-themes');
+        if (openThemesBtn && typeof onOpenThemePicker === 'function') {
+          openThemesBtn.addEventListener('click', () => {
+            onOpenThemePicker();
+          });
+        }
 
         root.querySelectorAll('[data-select-period]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -468,6 +513,7 @@
     openTextPromptModal,
     openFormulaModal,
     openThemePickerModal,
-    openSettingsHistoryModal
+    openSettingsHistoryModal,
+    formatCacheShortLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

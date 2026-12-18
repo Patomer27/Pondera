@@ -413,11 +413,50 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function queryActiveCacheVersion() {
+    const fallback = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '';
+    if (
+      !('serviceWorker' in navigator) ||
+      !navigator.serviceWorker.controller ||
+      typeof MessageChannel === 'undefined'
+    ) {
+      return Promise.resolve(fallback);
+    }
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (value) => {
+        if (settled) return;
+        settled = true;
+        resolve(value || fallback);
+      };
+
+      const timer = setTimeout(() => done(fallback), 400);
+      try {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = (event) => {
+          clearTimeout(timer);
+          const cacheName = event.data && event.data.cacheName;
+          done(cacheName || fallback);
+        };
+        navigator.serviceWorker.controller.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+      } catch (_err) {
+        clearTimeout(timer);
+        done(fallback);
+      }
+    });
+  }
+
   function openSettings() {
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.11.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v11';
+
     Pondera.Components.openSettingsHistoryModal({
       state,
       canInstallPWA: Boolean(deferredInstallPrompt),
-      onSelectTheme: handleSelectTheme,
+      appVersion,
+      cacheName: fallbackCache,
+      onOpenThemePicker: openThemePicker,
       onSelectPeriod(periodId) {
         Pondera.Storage.setActivePeriod(state, periodId);
         openDashboard();
@@ -477,6 +516,14 @@
         } finally {
           deferredInstallPrompt = null;
         }
+      }
+    });
+
+    queryActiveCacheVersion().then((activeCache) => {
+      const cacheEl = document.getElementById('out-app-cache-version');
+      if (cacheEl && activeCache) {
+        cacheEl.textContent = Pondera.Components.formatCacheShortLabel(activeCache);
+        cacheEl.title = activeCache;
       }
     });
   }
