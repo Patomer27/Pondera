@@ -32,12 +32,14 @@
    */
   function renderDashboard(state) {
     const { escapeHtml } = Pondera.Components;
-    const { evaluateSubject, evaluateAttendance, summarizeSubjects, formatGrade } = Pondera.Math;
+    const { evaluateSubject, evaluateAttendance, summarizeSubjects, sortSubjects, formatGrade } = Pondera.Math;
     const icons = Pondera.Icons;
 
     const activePeriod =
       state.periods.find((p) => p.id === state.activePeriodId) || state.periods[0];
-    const periodSubjects = state.subjects.filter((s) => s.periodId === activePeriod.id);
+    const rawPeriodSubjects = state.subjects.filter((s) => s.periodId === activePeriod.id);
+    const sortMode = (state.preferences && state.preferences.subjectSort) || 'created';
+    const periodSubjects = sortSubjects(rawPeriodSubjects, sortMode);
     const summary = summarizeSubjects(periodSubjects);
 
     const cardsHtml = periodSubjects
@@ -49,6 +51,15 @@
           att.configured && att.cardTag
             ? `<span class="att-card-tag att-card-tag--${att.tone}">${escapeHtml(att.cardTag)}</span>`
             : '';
+        const trimmedNote = typeof subject.note === 'string' ? subject.note.trim() : '';
+        const notePreviewHtml = trimmedNote
+          ? `
+            <div class="subject-card-note">
+              ${icons.note}
+              <span class="subject-card-note-text">${escapeHtml(trimmedNote)}</span>
+            </div>
+          `
+          : '';
 
         const isPartial = ev.statusCode === 'partial' && ev.partial;
         const scoreDisplay =
@@ -103,6 +114,8 @@
                 <span class="subject-score-caption">${escapeHtml(scoreCaption)}</span>
               </div>
             </div>
+
+            ${notePreviewHtml}
 
             <div class="subject-card-meta">
               <div class="eval-progress">
@@ -182,11 +195,23 @@
             <h1 class="section-title">Minhas Disciplinas</h1>
             ${pendingNote}
           </div>
-          ${
-            periodSubjects.length > 0
-              ? `<button type="button" class="btn btn-primary btn-sm" data-add-subject>${icons.plus}<span>Nova</span></button>`
-              : ''
-          }
+          <div class="section-header-actions">
+            <button
+              type="button"
+              class="btn btn-secondary btn-copy-summary"
+              id="btn-copy-summary"
+              title="Copiar resumo do semestre"
+              ${periodSubjects.length === 0 ? 'disabled' : ''}
+            >
+              ${icons.copy}
+              <span>Copiar resumo</span>
+            </button>
+            ${
+              periodSubjects.length > 0
+                ? `<button type="button" class="btn btn-primary btn-sm" data-add-subject>${icons.plus}<span>Nova</span></button>`
+                : ''
+            }
+          </div>
         </div>
         ${listBodyHtml}
       </section>
@@ -573,6 +598,22 @@
         </div>
       </section>
 
+      <!-- Card: Anotações curtas -->
+      <section class="card" id="section-notes" aria-label="Anotações da disciplina">
+        <div class="card-head">
+          <h2 class="card-title">Anotações</h2>
+          <span class="note-counter" id="out-note-counter">${(subject.note || '').length}/300</span>
+        </div>
+        <label class="sr-only" for="input-subject-note">Observações sobre a disciplina</label>
+        <textarea
+          id="input-subject-note"
+          class="note-textarea"
+          maxlength="300"
+          rows="3"
+          placeholder="Ex.: trabalho valendo 2 pts na AV2, prova da AF em 22/12..."
+        >${escapeHtml(subject.note || '')}</textarea>
+      </section>
+
       <!-- Ações da Disciplina -->
       <div class="detail-actions">
         <button type="button" class="btn btn-primary btn-full" id="btn-save-subject">
@@ -603,7 +644,7 @@
    * Atualiza cirurgicamente os resultados da tela da disciplina sem recriar inputs
    * (preserva foco, cursor e teclado mobile durante a digitação).
    */
-  function updateSubjectDetailOutputs(subject) {
+  function updateSubjectDetailOutputs(subject, preferences = null) {
     const { escapeHtml } = Pondera.Components;
     const {
       evaluateSubject,
@@ -613,6 +654,11 @@
       differsFromRounded
     } = Pondera.Math;
     const icons = Pondera.Icons;
+
+    const showExact =
+      preferences && typeof preferences.showExactDetails === 'boolean'
+        ? preferences.showExactDetails
+        : true;
 
     const ev = evaluateSubject(subject.grades);
     const isPartial = ev.statusCode === 'partial' && Boolean(ev.partial);
@@ -640,12 +686,12 @@
     if (n2El) n2El.textContent = formatGrade(ev.n2);
 
     if (n1ExactEl) {
-      const showN1Exact = ev.n1Exact !== null && differsFromRounded(ev.n1Exact, ev.n1);
+      const showN1Exact = showExact && ev.n1Exact !== null && differsFromRounded(ev.n1Exact, ev.n1);
       n1ExactEl.hidden = !showN1Exact;
       n1ExactEl.textContent = showN1Exact ? `(Exato: ${formatExactGrade(ev.n1Exact)})` : '';
     }
     if (n2ExactEl) {
-      const showN2Exact = ev.n2Exact !== null && differsFromRounded(ev.n2Exact, ev.n2);
+      const showN2Exact = showExact && ev.n2Exact !== null && differsFromRounded(ev.n2Exact, ev.n2);
       n2ExactEl.hidden = !showN2Exact;
       n2ExactEl.textContent = showN2Exact ? `(Exato: ${formatExactGrade(ev.n2Exact)})` : '';
     }
@@ -656,7 +702,9 @@
     if (n1StageTargetEl) {
       if (ev.stageTargets && ev.stageTargets.n1) {
         n1StageTargetEl.hidden = false;
-        n1StageTargetEl.textContent = ev.stageTargets.n1.shortLabel;
+        n1StageTargetEl.textContent = showExact
+          ? ev.stageTargets.n1.shortLabel
+          : ev.stageTargets.n1.shortLabelNoExact;
       } else {
         n1StageTargetEl.hidden = true;
         n1StageTargetEl.textContent = '';
@@ -665,7 +713,9 @@
     if (n2StageTargetEl) {
       if (ev.stageTargets && ev.stageTargets.n2) {
         n2StageTargetEl.hidden = false;
-        n2StageTargetEl.textContent = ev.stageTargets.n2.shortLabel;
+        n2StageTargetEl.textContent = showExact
+          ? ev.stageTargets.n2.shortLabel
+          : ev.stageTargets.n2.shortLabelNoExact;
       } else {
         n2StageTargetEl.hidden = true;
         n2StageTargetEl.textContent = '';
@@ -713,10 +763,10 @@
     }
 
     if (msExactEl) {
-      if (ev.msExact !== null && ev.ms !== null && differsFromRounded(ev.msExact, ev.ms)) {
+      if (showExact && ev.msExact !== null && ev.ms !== null && differsFromRounded(ev.msExact, ev.ms)) {
         msExactEl.hidden = false;
         msExactEl.textContent = `Exato: ${formatExactGrade(ev.msExact)}`;
-      } else if (isPartial && differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)) {
+      } else if (showExact && isPartial && differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)) {
         msExactEl.hidden = false;
         msExactEl.textContent = `Exato: ${formatExactGrade(ev.partial.msParcialExact)}`;
       } else {
@@ -786,8 +836,12 @@
     const guidanceSlot = document.getElementById('out-guidance-slot');
     if (guidanceSlot) {
       const activeStageMessages = [];
-      if (ev.stageTargets && ev.stageTargets.n1) activeStageMessages.push(ev.stageTargets.n1.message);
-      if (ev.stageTargets && ev.stageTargets.n2) activeStageMessages.push(ev.stageTargets.n2.message);
+      if (ev.stageTargets && ev.stageTargets.n1) {
+        activeStageMessages.push(showExact ? ev.stageTargets.n1.message : ev.stageTargets.n1.messageNoExact);
+      }
+      if (ev.stageTargets && ev.stageTargets.n2) {
+        activeStageMessages.push(showExact ? ev.stageTargets.n2.message : ev.stageTargets.n2.messageNoExact);
+      }
       const stageListHtml =
         activeStageMessages.length > 0
           ? `<div class="guidance-stage-list" id="out-guidance-stage-list">${activeStageMessages
@@ -928,7 +982,7 @@
         }
 
         if (mfExactEl) {
-          const showMfExact = ev.mfExact !== null && ev.mf !== null && differsFromRounded(ev.mfExact, ev.mf);
+          const showMfExact = showExact && ev.mfExact !== null && ev.mf !== null && differsFromRounded(ev.mfExact, ev.mf);
           mfExactEl.hidden = !showMfExact;
           mfExactEl.textContent = showMfExact ? `Exato: ${formatExactGrade(ev.mfExact)}` : '';
         }
@@ -991,12 +1045,14 @@
 
     if (resMs) {
       if (ev.ms !== null) {
-        const exactSuffix = differsFromRounded(ev.msExact, ev.ms) ? ` (exato: ${formatExactGrade(ev.msExact)})` : '';
+        const exactSuffix =
+          showExact && differsFromRounded(ev.msExact, ev.ms) ? ` (exato: ${formatExactGrade(ev.msExact)})` : '';
         resMs.textContent = `${formatGrade(ev.ms)}${exactSuffix}`;
       } else if (isPartial) {
-        const exactPart = differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)
-          ? ` • exato: ${formatExactGrade(ev.partial.msParcialExact)}`
-          : '';
+        const exactPart =
+          showExact && differsFromRounded(ev.partial.msParcialExact, ev.partial.msParcial)
+            ? ` • exato: ${formatExactGrade(ev.partial.msParcialExact)}`
+            : '';
         resMs.textContent = `${formatGrade(ev.partial.msParcial)} (parcial${exactPart})`;
       } else if (ev.statusCode === 'invalid') {
         resMs.textContent = 'Revisar';
@@ -1033,9 +1089,10 @@
     if (rowResMax && resMax) {
       if (isPartial) {
         rowResMax.hidden = false;
-        const maxExactPart = differsFromRounded(ev.partial.msMaximaExact, ev.partial.msMaxima)
-          ? ` (exato: ${formatExactGrade(ev.partial.msMaximaExact)})`
-          : '';
+        const maxExactPart =
+          showExact && differsFromRounded(ev.partial.msMaximaExact, ev.partial.msMaxima)
+            ? ` (exato: ${formatExactGrade(ev.partial.msMaximaExact)})`
+            : '';
         resMax.textContent = `${formatGrade(ev.partial.msMaxima)}${maxExactPart}`;
       } else {
         rowResMax.hidden = true;
@@ -1049,7 +1106,8 @@
       if (ev.needsAF) {
         rowResMf.hidden = false;
         if (ev.mf !== null) {
-          const mfExactSuffix = differsFromRounded(ev.mfExact, ev.mf) ? ` • exato: ${formatExactGrade(ev.mfExact)}` : '';
+          const mfExactSuffix =
+            showExact && differsFromRounded(ev.mfExact, ev.mf) ? ` • exato: ${formatExactGrade(ev.mfExact)}` : '';
           resMf.textContent = `${formatGrade(ev.mf)} (${ev.finalStatusLabel}${mfExactSuffix})`;
         } else {
           resMf.textContent = '—';

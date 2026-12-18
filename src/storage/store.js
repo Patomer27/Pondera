@@ -10,10 +10,12 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.12.0';
-  const CACHE_VERSION = 'pondera-cache-v12';
+  const APP_VERSION = '1.13.0';
+  const CACHE_VERSION = 'pondera-cache-v13';
   const APP_URL = 'https://patomer27.github.io/pondera/';
   const REPO_URL = 'https://github.com/Patomer27/pondera';
+  const MAX_NOTE_LENGTH = 300;
+  const VALID_SORT_MODES = new Set(['created', 'alpha', 'lowest_ms', 'least_absences']);
 
   const THEME_CATALOG = [
     // Escuros (8)
@@ -185,6 +187,15 @@
     };
   }
 
+  function createDefaultPreferences() {
+    return {
+      defaultWorkload: null,
+      defaultAbsenceLimitPct: 25,
+      showExactDetails: true,
+      subjectSort: 'created'
+    };
+  }
+
   function createDefaultState() {
     const initialPeriodId = generateId('per');
     const nowIso = new Date().toISOString();
@@ -192,6 +203,8 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       theme: 'emerald',
+      lastBackupAt: null,
+      preferences: createDefaultPreferences(),
       activePeriodId: initialPeriodId,
       periods: [
         {
@@ -234,6 +247,30 @@
     if (val === null || val === undefined || val === '') return 0;
     const num = Number(val);
     return Number.isInteger(num) && num >= 0 ? num : 0;
+  }
+
+  function sanitizeNote(val) {
+    if (typeof val !== 'string') return '';
+    return val.slice(0, MAX_NOTE_LENGTH);
+  }
+
+  function sanitizeLastBackupAt(val) {
+    if (typeof val !== 'string' || val.trim() === '') return null;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  function sanitizePreferences(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const defaultAbsenceRaw = sanitizeAbsenceLimitPct(src.defaultAbsenceLimitPct);
+    return {
+      defaultWorkload: sanitizeWorkload(src.defaultWorkload),
+      defaultAbsenceLimitPct: Math.max(1, Math.min(100, Math.round(defaultAbsenceRaw))),
+      showExactDetails: typeof src.showExactDetails === 'boolean' ? src.showExactDetails : true,
+      subjectSort: typeof src.subjectSort === 'string' && VALID_SORT_MODES.has(src.subjectSort)
+        ? src.subjectSort
+        : 'created'
+    };
   }
 
   function sanitizeState(raw) {
@@ -284,6 +321,7 @@
           workload: sanitizeWorkload(s.workload),
           absenceLimitPct: sanitizeAbsenceLimitPct(s.absenceLimitPct),
           absences: sanitizeAbsences(s.absences),
+          note: sanitizeNote(s.note),
           createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
           updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
         };
@@ -292,6 +330,8 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       theme,
+      lastBackupAt: sanitizeLastBackupAt(raw.lastBackupAt),
+      preferences: sanitizePreferences(raw.preferences),
       activePeriodId,
       periods,
       subjects
@@ -331,15 +371,17 @@
       throw new Error('O nome da disciplina é obrigatório.');
     }
     const targetPeriodId = periodId || state.activePeriodId;
+    const prefs = sanitizePreferences(state.preferences);
     const nowIso = new Date().toISOString();
     const subject = {
       id: generateId('sub'),
       periodId: targetPeriodId,
       name: trimmed,
       grades: createEmptyGrades(),
-      workload: null,
-      absenceLimitPct: 25,
+      workload: prefs.defaultWorkload,
+      absenceLimitPct: prefs.defaultAbsenceLimitPct,
       absences: 0,
+      note: '',
       createdAt: nowIso,
       updatedAt: nowIso
     };
@@ -414,6 +456,32 @@
 
   function resetSubjectAbsences(state, subjectId) {
     return updateSubjectAttendance(state, subjectId, { absences: 0 });
+  }
+
+  function updateSubjectNote(state, subjectId, noteText) {
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+    subject.note = sanitizeNote(noteText);
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updatePreferences(state, patch = {}) {
+    const current = sanitizePreferences(state.preferences);
+    const next = sanitizePreferences({
+      ...current,
+      ...patch
+    });
+    state.preferences = next;
+    saveState(state);
+    return next;
+  }
+
+  function setLastBackupAt(state, isoStr) {
+    state.lastBackupAt = sanitizeLastBackupAt(isoStr);
+    saveState(state);
+    return state.lastBackupAt;
   }
 
   function deleteSubject(state, subjectId) {
@@ -564,12 +632,15 @@
     clearSubjectGrades,
     updateSubjectAttendance,
     resetSubjectAbsences,
+    updateSubjectNote,
     deleteSubject,
     createPeriod,
     renamePeriod,
     deletePeriod,
     setActivePeriod,
     setTheme,
+    updatePreferences,
+    setLastBackupAt,
     exportBackupJson,
     parseBackupJson,
     resetAllData

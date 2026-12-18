@@ -404,36 +404,35 @@
   }
 
   function openSettingsModal({
+    state,
     canInstallPWA,
     appVersion,
     cacheName,
     repoUrl,
     onExportBackup,
     onTriggerImport,
+    onUpdatePreferences,
+    onCheckForUpdate,
     onShareApp,
     onInstallPWA,
     onRequestResetApp
   }) {
-    const installSection = canInstallPWA
-      ? `
-        <div class="settings-section">
-          <h3 class="settings-section-title">Aplicativo no celular</h3>
-          <button type="button" class="btn btn-primary btn-full" id="btn-pwa-install">
-            ${Pondera.Icons.smartphone}
-            <span>Instalar Pondera na tela inicial</span>
-          </button>
-        </div>
-      `
-      : '';
-
-    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.12.0');
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.13.0');
     const resolvedCache = cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '');
     const cacheLabel = formatCacheShortLabel(resolvedCache);
     const sourceUrl = repoUrl || (Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera');
+    const prefs = (state && state.preferences) || {
+      defaultWorkload: null,
+      defaultAbsenceLimitPct: 25,
+      showExactDetails: true,
+      subjectSort: 'created'
+    };
+    const lastBackupText = Pondera.Math.formatLastBackupLabel(state ? state.lastBackupAt : null);
 
     openModal({
       title: 'Configurações',
       bodyHtml: `
+        <!-- 1. Dados e backup -->
         <div class="settings-section">
           <h3 class="settings-section-title">Dados e backup</h3>
           <p class="privacy-note">
@@ -449,15 +448,102 @@
               <span>Importar JSON</span>
             </button>
           </div>
+          <p class="last-backup-note" id="out-last-backup">${escapeHtml(lastBackupText)}</p>
         </div>
 
+        <!-- 2. Preferências -->
+        <div class="settings-section">
+          <h3 class="settings-section-title">Preferências</h3>
+          <div class="pref-stack">
+            <div class="pref-subblock">
+              <div class="pref-subblock-title">Padrão para novas disciplinas</div>
+              <div class="pref-compact-grid">
+                <div class="field-group">
+                  <label class="field-label" for="pref-default-workload">Carga horária</label>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    id="pref-default-workload"
+                    class="pref-compact-input"
+                    placeholder="Opcional"
+                    value="${prefs.defaultWorkload !== null ? escapeHtml(prefs.defaultWorkload) : ''}"
+                    autocomplete="off"
+                  >
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="pref-default-limit">Limite faltas (%)</label>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    id="pref-default-limit"
+                    class="pref-compact-input"
+                    placeholder="25"
+                    value="${escapeHtml(prefs.defaultAbsenceLimitPct)}"
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
+              <div class="preset-chips" role="group" aria-label="Atalhos de carga horária padrão">
+                <button type="button" class="preset-chip ${prefs.defaultWorkload === 40 ? 'is-active' : ''}" data-pref-workload="40">40</button>
+                <button type="button" class="preset-chip ${prefs.defaultWorkload === 60 ? 'is-active' : ''}" data-pref-workload="60">60</button>
+                <button type="button" class="preset-chip ${prefs.defaultWorkload === 80 ? 'is-active' : ''}" data-pref-workload="80">80</button>
+                <button type="button" class="preset-chip ${prefs.defaultWorkload === 100 ? 'is-active' : ''}" data-pref-workload="100">100</button>
+                <button type="button" class="preset-chip" data-pref-workload="">Limpar</button>
+              </div>
+              <div class="pref-subblock-hint">Aplicado apenas às próximas disciplinas criadas (não altera as existentes).</div>
+            </div>
+
+            <label class="pref-toggle-row" for="pref-show-exact">
+              <span class="pref-toggle-copy">
+                <span class="pref-subblock-title">Mostrar detalhes exatos</span>
+                <span class="pref-subblock-hint">Exibe rótulos discretos como "Exato: 5,88" antes do arredondamento.</span>
+              </span>
+              <span class="toggle-switch">
+                <input type="checkbox" id="pref-show-exact" ${prefs.showExactDetails ? 'checked' : ''}>
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+
+            <div class="pref-subblock">
+              <label class="pref-subblock-title" for="pref-subject-sort">Ordenação das disciplinas</label>
+              <select id="pref-subject-sort" class="select-input">
+                <option value="created" ${prefs.subjectSort === 'created' ? 'selected' : ''}>Ordem de criação</option>
+                <option value="alpha" ${prefs.subjectSort === 'alpha' ? 'selected' : ''}>Alfabética (A–Z)</option>
+                <option value="lowest_ms" ${prefs.subjectSort === 'lowest_ms' ? 'selected' : ''}>Menor média primeiro</option>
+                <option value="least_absences" ${prefs.subjectSort === 'least_absences' ? 'selected' : ''}>Menos faltas restantes</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Sobre / Versão -->
         <div class="settings-section">
           <h3 class="settings-section-title">Sobre / Versão</h3>
           <div class="settings-version-bar">
-            <span class="settings-version-main" id="out-app-version">Versão ${escapeHtml(versionLabel)}</span>
-            <span class="settings-version-cache" id="out-app-cache-version" title="${escapeHtml(resolvedCache)}">${escapeHtml(cacheLabel)}</span>
+            <div class="version-header-row">
+              <div class="version-meta-inline">
+                <span class="settings-version-main" id="out-app-version">Versão ${escapeHtml(versionLabel)}</span>
+                <span class="settings-version-cache" id="out-app-cache-version" title="${escapeHtml(resolvedCache)}">${escapeHtml(cacheLabel)}</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-check-update">
+                ${Pondera.Icons.refresh}
+                <span>Verificar atualização</span>
+              </button>
+            </div>
           </div>
-          <div class="settings-links-grid">
+          <p class="update-check-status" id="out-update-check-status" hidden></p>
+        </div>
+
+        <!-- 4. Ações do app -->
+        <div class="settings-section">
+          <h3 class="settings-section-title">Ações do app</h3>
+          <div class="settings-install-wrap" id="wrap-pwa-install" ${canInstallPWA ? '' : 'hidden'}>
+            <button type="button" class="btn btn-primary btn-sm btn-full" id="btn-pwa-install">
+              ${Pondera.Icons.smartphone}
+              <span>Instalar no celular</span>
+            </button>
+          </div>
+          <div class="settings-links-grid" style="margin-top: 0;">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-share-app">
               ${Pondera.Icons.share}
               <span>Compartilhar o app</span>
@@ -475,8 +561,7 @@
           </div>
         </div>
 
-        ${installSection}
-
+        <!-- 5. Zona de perigo (sempre por último) -->
         <div class="settings-section settings-danger-section">
           <h3 class="settings-section-title settings-danger-title">Zona de perigo</h3>
           <div class="settings-danger-box">
@@ -499,6 +584,85 @@
           onTriggerImport();
         });
 
+        // Preferências: carga horária padrão
+        const workloadEl = root.querySelector('#pref-default-workload');
+        const limitEl = root.querySelector('#pref-default-limit');
+        const exactToggleEl = root.querySelector('#pref-show-exact');
+        const sortSelectEl = root.querySelector('#pref-subject-sort');
+
+        const syncPrefChips = (val) => {
+          root.querySelectorAll('[data-pref-workload]').forEach((chip) => {
+            const raw = chip.getAttribute('data-pref-workload');
+            chip.classList.toggle('is-active', raw !== '' && val !== null && Number(raw) === val);
+          });
+        };
+
+        if (workloadEl) {
+          workloadEl.addEventListener('input', () => {
+            const raw = workloadEl.value.trim();
+            if (raw === '') {
+              onUpdatePreferences({ defaultWorkload: null });
+              syncPrefChips(null);
+              return;
+            }
+            if (/^\d+$/.test(raw) && Number(raw) > 0) {
+              const num = Number(raw);
+              onUpdatePreferences({ defaultWorkload: num });
+              syncPrefChips(num);
+            }
+          });
+          workloadEl.addEventListener('blur', () => {
+            const current = state.preferences.defaultWorkload;
+            workloadEl.value = current !== null ? String(current) : '';
+            syncPrefChips(current);
+          });
+        }
+
+        if (limitEl) {
+          limitEl.addEventListener('input', () => {
+            const raw = limitEl.value.trim();
+            if (/^\d+$/.test(raw)) {
+              const num = Number(raw);
+              if (num >= 1 && num <= 100) {
+                onUpdatePreferences({ defaultAbsenceLimitPct: num });
+              }
+            }
+          });
+          limitEl.addEventListener('blur', () => {
+            limitEl.value = String(state.preferences.defaultAbsenceLimitPct);
+          });
+        }
+
+        root.querySelectorAll('[data-pref-workload]').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const raw = chip.getAttribute('data-pref-workload');
+            const nextVal = raw === '' ? null : Number(raw);
+            if (workloadEl) workloadEl.value = nextVal !== null ? String(nextVal) : '';
+            onUpdatePreferences({ defaultWorkload: nextVal });
+            syncPrefChips(nextVal);
+          });
+        });
+
+        if (exactToggleEl) {
+          exactToggleEl.addEventListener('change', () => {
+            onUpdatePreferences({ showExactDetails: exactToggleEl.checked });
+          });
+        }
+
+        if (sortSelectEl) {
+          sortSelectEl.addEventListener('change', () => {
+            onUpdatePreferences({ subjectSort: sortSelectEl.value });
+          });
+        }
+
+        const checkUpdateBtn = root.querySelector('#btn-check-update');
+        const checkStatusEl = root.querySelector('#out-update-check-status');
+        if (checkUpdateBtn && typeof onCheckForUpdate === 'function') {
+          checkUpdateBtn.addEventListener('click', () => {
+            onCheckForUpdate(checkUpdateBtn, checkStatusEl);
+          });
+        }
+
         const shareBtn = root.querySelector('#btn-share-app');
         if (shareBtn && typeof onShareApp === 'function') {
           shareBtn.addEventListener('click', () => {
@@ -509,7 +673,6 @@
         const installBtn = root.querySelector('#btn-pwa-install');
         if (installBtn && typeof onInstallPWA === 'function') {
           installBtn.addEventListener('click', () => {
-            closeModal();
             onInstallPWA();
           });
         }

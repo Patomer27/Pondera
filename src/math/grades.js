@@ -318,15 +318,21 @@
     const maxEtapa = roundHalfUp1(maxEtapaExact);
 
     let message = '';
+    let messageNoExact = '';
     let shortLabel = '';
+    let shortLabelNoExact = '';
     if (possible) {
       const hasDistinctExact = metaExata !== null && Math.abs(metaExata - metaArred) > 1e-6;
       const exactNote = hasDistinctExact ? ` (exato: ${formatGrade(metaExata)})` : '';
       message = `Para fechar ${stageName} com 7,0: tire ${formatGrade(metaArred)} em ${missingLabel}${exactNote}.`;
+      messageNoExact = `Para fechar ${stageName} com 7,0: tire ${formatGrade(metaArred)} em ${missingLabel}.`;
       shortLabel = `Meta para 7,0: ${formatGrade(metaArred)} em ${missingExam}${exactNote}`;
+      shortLabelNoExact = `Meta para 7,0: ${formatGrade(metaArred)} em ${missingExam}`;
     } else {
       message = `${stageName}: mesmo com 10,0 em ${missingLabel}, a média máxima é ${formatGrade(maxEtapa)}.`;
+      messageNoExact = message;
       shortLabel = `Máx. possível na ${stageName}: ${formatGrade(maxEtapa)} (abaixo de 7,0)`;
+      shortLabelNoExact = shortLabel;
     }
 
     return {
@@ -340,7 +346,9 @@
       maxEtapa,
       maxEtapaExact,
       message,
-      shortLabel
+      messageNoExact,
+      shortLabel,
+      shortLabelNoExact
     };
   }
 
@@ -883,6 +891,171 @@
     return summary;
   }
 
+  /**
+   * Formata a data do último backup JSON usando diferença por data civil local.
+   */
+  function formatLastBackupLabel(isoStr, nowDate = new Date()) {
+    if (!isoStr || typeof isoStr !== 'string') {
+      return 'Nenhum backup feito ainda';
+    }
+    const backupDate = new Date(isoStr);
+    if (Number.isNaN(backupDate.getTime())) {
+      return 'Nenhum backup feito ainda';
+    }
+    const now = nowDate instanceof Date && !Number.isNaN(nowDate.getTime()) ? nowDate : new Date();
+    const backupCivil = new Date(backupDate.getFullYear(), backupDate.getMonth(), backupDate.getDate());
+    const todayCivil = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((todayCivil.getTime() - backupCivil.getTime()) / 86400000);
+
+    if (diffDays <= 0) {
+      const hh = String(backupDate.getHours()).padStart(2, '0');
+      const mm = String(backupDate.getMinutes()).padStart(2, '0');
+      return `Último backup: hoje às ${hh}:${mm}`;
+    }
+    if (diffDays === 1) {
+      return 'Último backup: há 1 dia';
+    }
+    return `Último backup: há ${diffDays} dias`;
+  }
+
+  /**
+   * Ordena uma lista de disciplinas para exibição sem mutar o array original.
+   * Modos: 'created' | 'alpha' | 'lowest_ms' | 'least_absences'
+   */
+  function sortSubjects(subjects = [], sortMode = 'created') {
+    const list = Array.isArray(subjects) ? subjects.slice() : [];
+    if (sortMode === 'created' || list.length <= 1) {
+      return list;
+    }
+
+    const alphaCompare = (a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' });
+
+    if (sortMode === 'alpha') {
+      return list.sort(alphaCompare);
+    }
+
+    if (sortMode === 'lowest_ms') {
+      const cache = new Map();
+      const getKey = (s) => {
+        if (!cache.has(s)) {
+          const ev = evaluateSubject(s.grades);
+          if (ev.ms !== null) {
+            cache.set(s, { group: 0, val: ev.ms });
+          } else if (ev.partial) {
+            cache.set(s, { group: 1, val: ev.partial.msParcial });
+          } else {
+            cache.set(s, { group: 2, val: Infinity });
+          }
+        }
+        return cache.get(s);
+      };
+
+      return list.sort((a, b) => {
+        const ka = getKey(a);
+        const kb = getKey(b);
+        if (ka.group !== kb.group) return ka.group - kb.group;
+        if (ka.val !== kb.val) return ka.val - kb.val;
+        return alphaCompare(a, b);
+      });
+    }
+
+    if (sortMode === 'least_absences') {
+      const cache = new Map();
+      const getKey = (s) => {
+        if (!cache.has(s)) {
+          const att = evaluateAttendance(s);
+          cache.set(s, att.configured ? { group: 0, val: att.remaining } : { group: 1, val: Infinity });
+        }
+        return cache.get(s);
+      };
+
+      return list.sort((a, b) => {
+        const ka = getKey(a);
+        const kb = getKey(b);
+        if (ka.group !== kb.group) return ka.group - kb.group;
+        if (ka.val !== kb.val) return ka.val - kb.val;
+        return alphaCompare(a, b);
+      });
+    }
+
+    return list;
+  }
+
+  /**
+   * Gera texto limpo do resumo do semestre (pronto para WhatsApp / bloco de notas),
+   * respeitando a ordenação atual das disciplinas.
+   */
+  function formatSemesterSummaryText(periodName, subjects = [], sortMode = 'created') {
+    const ordered = sortSubjects(subjects, sortMode);
+    const summary = summarizeSubjects(ordered);
+    const lines = [];
+
+    lines.push(`Pondera — ${periodName || 'Período atual'}`);
+
+    const totalParts = [
+      `${summary.total} ${summary.total === 1 ? 'disciplina' : 'disciplinas'}`,
+      `${summary.approved} aprov.`,
+      `${summary.finalExam} AF`,
+      `${summary.failed} reprov.`
+    ];
+    if (summary.pending > 0) {
+      totalParts.push(`${summary.pending} pend.`);
+    }
+    lines.push(totalParts.join(' • '));
+
+    if (ordered.length === 0) {
+      return lines.join('\n');
+    }
+
+    lines.push('');
+
+    for (const subject of ordered) {
+      const ev = evaluateSubject(subject.grades);
+      const att = evaluateAttendance(subject);
+      lines.push(`• ${subject.name}`);
+
+      if (ev.statusCode === 'approved') {
+        lines.push(`  MS: ${formatGrade(ev.ms)} — Aprovado`);
+      } else if (ev.statusCode === 'final_exam') {
+        if (ev.finalStatusCode === 'approved_af') {
+          lines.push(`  MS: ${formatGrade(ev.ms)} — Aprovado na AF (MF ${formatGrade(ev.mf)})`);
+        } else if (ev.finalStatusCode === 'failed_af') {
+          lines.push(`  MS: ${formatGrade(ev.ms)} — Reprovado na AF (MF ${formatGrade(ev.mf)})`);
+        } else {
+          lines.push(`  MS: ${formatGrade(ev.ms)} — AF • mín. segura: ${formatGrade(ev.requiredAF.afMinConservadora)}`);
+        }
+      } else if (ev.statusCode === 'failed') {
+        lines.push(`  MS: ${formatGrade(ev.ms)} — Reprovado direto`);
+      } else if (ev.statusCode === 'partial' && ev.partial) {
+        lines.push(`  MS: ${formatGrade(ev.partial.msParcial)} (parcial) — ${ev.partial.missingLine}`);
+      } else if (ev.statusCode === 'invalid') {
+        lines.push('  Notas inválidas — revisar');
+      } else {
+        lines.push('  Pendente — 0/4 avaliações');
+      }
+
+      if (att.configured) {
+        let attSuffix = '';
+        if (att.remaining < 0) {
+          attSuffix = `excedeu em ${Math.abs(att.remaining)}`;
+        } else if (att.remaining === 0) {
+          attSuffix = 'no limite';
+        } else {
+          attSuffix = `restam ${att.remaining}`;
+        }
+        lines.push(`  Faltas: ${att.absences}/${att.maxAbsences} (${attSuffix})`);
+      }
+
+      const trimmedNote = typeof subject.note === 'string' ? subject.note.trim() : '';
+      if (trimmedNote) {
+        lines.push(`  Obs.: ${trimmedNote}`);
+      }
+    }
+
+    return lines.join('\n');
+  }
+
   Pondera.Math = {
     WEIGHT_N1,
     WEIGHT_N2,
@@ -915,6 +1088,9 @@
     calculateMissingGuidance,
     evaluateSubject,
     evaluateAttendance,
-    summarizeSubjects
+    summarizeSubjects,
+    formatLastBackupLabel,
+    sortSubjects,
+    formatSemesterSummaryText
   };
 })(typeof window !== 'undefined' ? window : globalThis);

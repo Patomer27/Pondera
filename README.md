@@ -13,8 +13,9 @@ Aplicativo web instalável (PWA) feito para acompanhar médias semestrais, metas
 - **Comparativo na Avaliação Final:** destaca o critério seguro (`10,0 − MS`) e mostra em segundo plano a nota mínima caso a `MF` também conte com arredondamento *half-up*.
 - **Controle de faltas por carga horária:** aceita qualquer carga horária (com atalhos rápidos para `40`, `60`, `80` e `100` aulas), percentual de limite editável (padrão `25%`), contador `+1`, `+2` e `−1`, barra visual e percentual de frequência em tempo real.
 - **14 temas visuais (8 escuros e 6 claros):** troca instantânea sem recarregar a página, com sincronização da barra do navegador no celular e carregamento sem piscada de cor.
-- **Períodos letivos e backup local:** organize disciplinas por semestre sem sobrescrever períodos anteriores e exporte ou importe tudo em JSON quando trocar de aparelho.
-- **PWA offline com aviso de atualização:** instalável na tela inicial e com notificação discreta para recarregar quando uma nova versão estiver pronta.
+- **Períodos letivos, ordenação e backup local:** organize disciplinas por semestre sem sobrescrever períodos anteriores, ordene por criação, ordem alfabética, menor média ou menos faltas restantes, defina carga horária padrão para novas matérias e exporte ou importe tudo em JSON (com registro da data do último backup).
+- **Resumo do semestre e anotações:** copie um resumo em texto do período pronto para enviar ou guardar e salve observações curtas (até 300 caracteres) em cada disciplina.
+- **PWA offline com aviso de atualização:** instalável na tela inicial, com notificação discreta e verificação manual de novas versões nas Configurações.
 
 ---
 
@@ -74,7 +75,7 @@ O projeto não depende de etapas de build nem de pacotes externos (HTML, CSS e J
     ```
   - Ou use qualquer servidor estático de sua preferência (como `Live Server` ou `npx serve`).
   - Acesse `http://localhost:8080/`.
-- **Testes automatizados:** abra `tests/grades.test.html` (ou `http://localhost:8080/tests/grades.test.html`) para executar a suíte de **36 testes** que cobrem arredondamento em cascata, metas parciais, comparativo da AF, controle de faltas e backup JSON.
+- **Testes automatizados:** abra `tests/grades.test.html` (ou `http://localhost:8080/tests/grades.test.html`) para executar a suíte de **40 testes** que cobrem arredondamento em cascata, metas parciais, comparativo da AF, controle de faltas, ordenação, resumo em texto e backup JSON.
 
 ---
 
@@ -103,5 +104,5 @@ O projeto não depende de etapas de build nem de pacotes externos (HTML, CSS e J
 │       ├── components.js    # Modais (Temas, Configurações, Fórmulas e confirmações) e toasts
 │       └── views.js         # Telas "Minhas Disciplinas" e detalhes da disciplina
 └── tests/
-    └── grades.test.html     # Suíte de 36 testes automatizados no navegador
+    └── grades.test.html     # Suíte de 40 testes automatizados no navegador
 ```

@@ -10,9 +10,22 @@
   let currentView = 'dashboard'; // 'dashboard' | 'detail'
   let activeSubjectId = null;
   let deferredInstallPrompt = null;
+  let swRegistration = null;
   let waitingServiceWorker = null;
   let updateBannerDismissed = false;
   let isRefreshing = false;
+  let installToastShown = false;
+
+  function isStandaloneMode() {
+    return (
+      (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function canShowInstallButton() {
+    return Boolean(deferredInstallPrompt) && !isStandaloneMode();
+  }
 
   function applyTheme(themeId) {
     const meta = Pondera.Themes.getThemeMeta(themeId);
@@ -96,7 +109,7 @@
       const subject = state.subjects.find((s) => s.id === activeSubjectId);
       if (subject) {
         main.innerHTML = Pondera.Views.renderSubjectDetail(state, subject);
-        Pondera.Views.updateSubjectDetailOutputs(subject);
+        Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
         bindDetailEvents(subject);
         return;
       }
@@ -200,6 +213,11 @@
     if (periodPicker) {
       periodPicker.addEventListener('click', openPeriods);
     }
+
+    const copySummaryBtn = document.getElementById('btn-copy-summary');
+    if (copySummaryBtn) {
+      copySummaryBtn.addEventListener('click', copySemesterSummary);
+    }
   }
 
   function bindDetailEvents(subject) {
@@ -243,7 +261,7 @@
 
       input.addEventListener('input', () => {
         Pondera.Storage.updateSubjectGrade(state, subject.id, field, input.value);
-        Pondera.Views.updateSubjectDetailOutputs(subject);
+        Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
       });
 
       input.addEventListener('blur', () => {
@@ -361,13 +379,27 @@
         });
       });
     }
+
+    // Anotação curta por disciplina (auto-save + contador X/300)
+    const noteInput = document.getElementById('input-subject-note');
+    const noteCounter = document.getElementById('out-note-counter');
+    if (noteInput) {
+      noteInput.addEventListener('input', () => {
+        const val = noteInput.value.slice(0, 300);
+        if (val !== noteInput.value) noteInput.value = val;
+        Pondera.Storage.updateSubjectNote(state, subject.id, val);
+        if (noteCounter) noteCounter.textContent = `${val.length}/300`;
+      });
+    }
   }
 
   function exportBackup() {
+    const nowIso = new Date().toISOString();
+    Pondera.Storage.setLastBackupAt(state, nowIso);
     const json = Pondera.Storage.exportBackupJson(state);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const dateStamp = new Date().toISOString().slice(0, 10);
+    const dateStamp = nowIso.slice(0, 10);
     const link = document.createElement('a');
     link.href = url;
     link.download = `pondera-backup-${dateStamp}.json`;
@@ -375,6 +407,12 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    const lastBackupEl = document.getElementById('out-last-backup');
+    if (lastBackupEl) {
+      lastBackupEl.textContent = Pondera.Math.formatLastBackupLabel(state.lastBackupAt);
+    }
+
     Pondera.Components.showToast('Backup JSON exportado.');
   }
 
@@ -396,7 +434,11 @@
           message: `O arquivo contém ${pCount} ${pCount === 1 ? 'período' : 'períodos'} e ${sCount} ${sCount === 1 ? 'disciplina' : 'disciplinas'}. Os dados atuais deste navegador serão substituídos pelo backup.`,
           confirmText: 'Importar backup',
           onConfirm() {
+            const preservedLastBackup = state.lastBackupAt;
             state = importedState;
+            if (!state.lastBackupAt && preservedLastBackup) {
+              state.lastBackupAt = preservedLastBackup;
+            }
             Pondera.Storage.saveState(state);
             applyTheme(state.theme);
             openDashboard();
@@ -583,13 +625,155 @@
     });
   }
 
+  async function copySemesterSummary() {
+    const activePeriod =
+      state.periods.find((p) => p.id === state.activePeriodId) || state.periods[0];
+    const periodSubjects = state.subjects.filter((s) => s.periodId === activePeriod.id);
+
+    if (periodSubjects.length === 0) {
+      Pondera.Components.showToast('Nenhuma disciplina neste período para copiar.', 'error');
+      return;
+    }
+
+    const sortMode = (state.preferences && state.preferences.subjectSort) || 'created';
+    const text = Pondera.Math.formatSemesterSummaryText(activePeriod.name, periodSubjects, sortMode);
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        Pondera.Components.showToast('Resumo copiado!');
+        return;
+      } catch (_err) {
+        // segue para fallback
+      }
+    }
+
+    if (copyTextFallback(text)) {
+      Pondera.Components.showToast('Resumo copiado!');
+    } else {
+      Pondera.Components.showToast('Não foi possível copiar o resumo.', 'error');
+    }
+  }
+
+  async function checkForAppUpdate(btn, statusEl) {
+    const setStatus = (msg) => {
+      if (!statusEl) return;
+      if (msg) {
+        statusEl.hidden = false;
+        statusEl.textContent = msg;
+      } else {
+        statusEl.hidden = true;
+        statusEl.textContent = '';
+      }
+    };
+
+    if (!('serviceWorker' in navigator) || !swRegistration) {
+      setStatus('Atualização automática indisponível neste navegador');
+      return;
+    }
+
+    const existingWaiting = swRegistration.waiting || waitingServiceWorker;
+    if (existingWaiting && navigator.serviceWorker.controller) {
+      updateBannerDismissed = false;
+      showUpdateBanner(existingWaiting);
+      setStatus('Nova versão pronta — clique em Recarregar');
+      return;
+    }
+
+    const labelSpan = btn ? btn.querySelector('span') : null;
+    if (btn) btn.disabled = true;
+    if (labelSpan) labelSpan.textContent = 'Verificando...';
+    setStatus('');
+
+    try {
+      await swRegistration.update();
+
+      const waitingNow = swRegistration.waiting || waitingServiceWorker;
+      if (waitingNow && navigator.serviceWorker.controller) {
+        updateBannerDismissed = false;
+        showUpdateBanner(waitingNow);
+        setStatus('Nova versão disponível');
+        return;
+      }
+
+      const installing = swRegistration.installing;
+      if (installing) {
+        const installed = await new Promise((resolve) => {
+          let settled = false;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            resolve(val);
+          };
+          const timer = setTimeout(() => finish(false), 4000);
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed') {
+              clearTimeout(timer);
+              finish(true);
+            } else if (installing.state === 'redundant') {
+              clearTimeout(timer);
+              finish(false);
+            }
+          });
+        });
+
+        if (installed && navigator.serviceWorker.controller) {
+          updateBannerDismissed = false;
+          showUpdateBanner(swRegistration.waiting || installing);
+          setStatus('Nova versão disponível');
+          return;
+        }
+      }
+
+      setStatus('Você já está na última versão');
+    } catch (_err) {
+      setStatus('Sem conexão para verificar agora');
+    } finally {
+      if (btn) btn.disabled = false;
+      if (labelSpan) labelSpan.textContent = 'Verificar atualização';
+    }
+  }
+
+  async function triggerInstallPWA() {
+    if (!deferredInstallPrompt) return;
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    const wrap = document.getElementById('wrap-pwa-install');
+    if (wrap) wrap.hidden = true;
+
+    try {
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice && choice.outcome === 'accepted' && !installToastShown) {
+        installToastShown = true;
+        Pondera.Components.showToast('App instalado!');
+      }
+    } catch (_err) {
+      // ignora cancelamento/erro do prompt nativo
+    }
+  }
+
+  function handleUpdatePreferences(patch) {
+    Pondera.Storage.updatePreferences(state, patch);
+    if (Object.prototype.hasOwnProperty.call(patch, 'showExactDetails') && currentView === 'detail' && activeSubjectId) {
+      const subject = state.subjects.find((s) => s.id === activeSubjectId);
+      if (subject) {
+        Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'subjectSort') && currentView === 'dashboard') {
+      render();
+    }
+  }
+
   function openSettings() {
-    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.12.0';
-    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v12';
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.13.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v13';
     const repoUrl = Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera';
 
     Pondera.Components.openSettingsModal({
-      canInstallPWA: Boolean(deferredInstallPrompt),
+      state,
+      canInstallPWA: canShowInstallButton(),
       appVersion,
       cacheName: fallbackCache,
       repoUrl,
@@ -598,16 +782,10 @@
         const fileInput = document.getElementById('backup-file-input');
         if (fileInput) fileInput.click();
       },
+      onUpdatePreferences: handleUpdatePreferences,
+      onCheckForUpdate: checkForAppUpdate,
       onShareApp: shareApp,
-      async onInstallPWA() {
-        if (!deferredInstallPrompt) return;
-        deferredInstallPrompt.prompt();
-        try {
-          await deferredInstallPrompt.userChoice;
-        } finally {
-          deferredInstallPrompt = null;
-        }
-      },
+      onInstallPWA: triggerInstallPWA,
       onRequestResetApp: confirmResetAppStep1
     });
 
@@ -664,6 +842,18 @@
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
+      const wrap = document.getElementById('wrap-pwa-install');
+      if (wrap) wrap.hidden = !canShowInstallButton();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      const wrap = document.getElementById('wrap-pwa-install');
+      if (wrap) wrap.hidden = true;
+      if (!installToastShown) {
+        installToastShown = true;
+        Pondera.Components.showToast('App instalado!');
+      }
     });
 
     initUpdateBannerControls();
@@ -679,6 +869,8 @@
         navigator.serviceWorker
           .register('./sw.js')
           .then((registration) => {
+            swRegistration = registration;
+
             if (registration.waiting && navigator.serviceWorker.controller) {
               showUpdateBanner(registration.waiting);
             }
