@@ -3459,3 +3459,147 @@ body.has-update-banner .fab-wrap {
     flex-wrap: wrap;
   }
 }
+
+/* ==========================================================================
+   v1.16.0 Additions: Segmented Sort Controls & Structured Periods UI
+   ========================================================================== */
+.segmented-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-default);
+}
+
+.segmented-btn {
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.segmented-btn:hover {
+  color: var(--text-primary);
+}
+
+.segmented-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-mint);
+}
+
+.segmented-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.sort-controls-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sort-legend {
+  color: var(--text-secondary);
+}
+
+.select-input--compact {
+  height: 40px;
+  font-size: 0.84rem;
+}
+
+.period-toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.period-groups-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.period-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.period-group .period-list {
+  margin-bottom: 0;
+}
+
+.period-group-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-mint);
+  padding: 2px 4px 0;
+}
+
+.period-create-box {
+  padding: 12px;
+  border-radius: 12px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.period-create-row {
+  display: grid;
+  grid-template-columns: 1fr 84px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.period-year-input {
+  text-align: center;
+  padding: 0 8px;
+}
+
+.period-create-submit {
+  height: 40px;
+  white-space: nowrap;
+}
+
+.period-preview-note {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 380px) {
+  .period-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .period-create-row {
+    grid-template-columns: 1fr 84px;
+  }
+
+  .period-create-submit {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}

@@ -718,35 +718,43 @@
         Pondera.Storage.setActivePeriod(state, periodId);
         openDashboard();
         const period = state.periods.find((p) => p.id === periodId);
-        if (period) {
+        if (period && checkLastSave()) {
           Pondera.Components.showToast(`Período ativo: ${period.name}`);
         }
       },
-      onCreatePeriod(name) {
-        const created = Pondera.Storage.createPeriod(state, name, true);
+      onCreatePeriod(termInput) {
+        const created = Pondera.Storage.createPeriod(state, termInput, true);
         Pondera.Components.closeModal();
         openDashboard();
         if (checkLastSave()) {
           Pondera.Components.showToast(`Período "${created.name}" criado.`);
         }
       },
-      onRenamePeriod(periodId) {
+      onEditPeriod(periodId) {
         const period = state.periods.find((p) => p.id === periodId);
         if (!period) return;
-        Pondera.Components.openTextPromptModal({
-          title: 'Renomear período letivo',
-          label: 'Nome do período',
-          placeholder: 'Ex.: 2º semestre de 2026',
-          initialValue: period.name,
+        const parsed = Pondera.Math.parsePeriodTerm(period);
+        const now = new Date();
+        const initialSemester = parsed ? parsed.semester : now.getMonth() < 6 ? 1 : 2;
+        const initialYear = parsed ? parsed.year : now.getFullYear();
+
+        Pondera.Components.openPeriodTermModal({
+          title: 'Editar período letivo',
+          initialSemester,
+          initialYear,
           submitText: 'Salvar',
-          onSubmit(newName) {
-            Pondera.Storage.renamePeriod(state, periodId, newName);
+          onSubmit(term) {
+            Pondera.Storage.updatePeriodTerm(state, periodId, term);
             render();
             if (checkLastSave()) {
-              Pondera.Components.showToast('Período renomeado.');
+              Pondera.Components.showToast('Período atualizado.');
             }
           }
         });
+      },
+      onChangePeriodSort(patch) {
+        Pondera.Storage.updatePreferences(state, patch);
+        checkLastSave(2500);
       },
       onDeletePeriod(periodId) {
         const period = state.periods.find((p) => p.id === periodId);
@@ -926,8 +934,8 @@
   }
 
   function openSettings() {
-    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.15.0';
-    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v15';
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.16.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v16';
     const repoUrl = Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera';
 
     Pondera.Components.openSettingsModal({

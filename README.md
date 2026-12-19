@@ -2,7 +2,7 @@
 
 Aplicativo web instalável (PWA) feito para acompanhar médias semestrais, metas de prova e controle de faltas seguindo as regras do **IFCE (Q-Acadêmico)**. Funciona direto no navegador e também offline no celular, sem cadastro e sem enviar seus dados para servidores externos.
 
-**Acesse agora:** https://patomer27.github.io/pondera/ · **Versão atual:** `1.15.0`
+**Acesse agora:** https://patomer27.github.io/pondera/ · **Versão atual:** `1.16.0`
 
 ---
 
@@ -14,9 +14,9 @@ Aplicativo web instalável (PWA) feito para acompanhar médias semestrais, metas
 - **Comparativo na Avaliação Final:** destaca o critério seguro (`10,0 − MS`) e mostra em segundo plano a nota mínima caso a `MF` também conte com arredondamento *half-up*.
 - **Controle de faltas por carga horária:** aceita qualquer carga horária (com atalhos rápidos para `40`, `60`, `80` e `100` aulas), percentual de limite editável (padrão `25%`), contador `+1`, `+2` e `−1`, barra visual e percentual de frequência em tempo real.
 - **14 temas visuais (8 escuros e 6 claros):** troca instantânea pelo modal dedicado **Temas**, sem recarregar a página, com sincronização da barra do navegador no celular e carregamento sem piscada de cor.
-- **Organização em 3 modais separados:** **Períodos letivos** (histórico de semestres sem sobrescrever períodos anteriores), **Temas** e **Configurações** (backup JSON com data do último backup, carga horária e limite padrão para novas matérias, ordenação das disciplinas, chavinha para ocultar detalhes exatos, compartilhamento, link para o código-fonte e reset completo em 2 confirmações).
+- **Organização em 3 modais separados:** **Períodos letivos** (cadastro rápido por semestre e ano com bloqueio de duplicatas e organização/agrupamento por ano e semestre, ano ou semestre em ordem crescente ou decrescente), **Temas** e **Configurações** (backup JSON com data do último backup, carga horária e limite padrão para novas matérias, ordenação das disciplinas em ordem crescente ou decrescente por criação, alfabética, média, faltas restantes ou faltas registradas, chavinha para ocultar detalhes exatos, compartilhamento, link para o código-fonte e reset completo em 2 confirmações).
 - **Resumo do semestre e anotações:** copie um resumo em texto do período pronto para enviar ou guardar e salve observações curtas (até 300 caracteres) em cada disciplina.
-- **PWA offline (*cache-first*) com aviso de atualização:** instalável na tela inicial (com botão condicional nas Configurações), cache versionado (`pondera-cache-v15`), notificação discreta ao detectar nova versão e verificação manual nas Configurações.
+- **PWA offline (*cache-first*) com aviso de atualização:** instalável na tela inicial (com botão condicional nas Configurações), cache versionado (`pondera-cache-v16`), notificação discreta ao detectar nova versão e verificação manual nas Configurações.
 
 ---
 
@@ -76,7 +76,7 @@ O projeto não depende de etapas de build nem de pacotes externos (HTML, CSS e J
     ```
   - Ou use qualquer servidor estático de sua preferência (como `Live Server` ou `npx serve`).
   - Acesse `http://localhost:8080/`.
-- **Testes automatizados:** abra `tests/grades.test.html` (ou `http://localhost:8080/tests/grades.test.html`) para executar a suíte de **52 testes** que cobrem arredondamento em cascata, etapas personalizáveis (pesos e ponto extra/ATEX), metas parciais, comparativo da AF, controle de faltas, ordenação, resumo em texto, fórmulas simplificadas e persistência/backup JSON.
+- **Testes automatizados:** abra `tests/grades.test.html` (ou `http://localhost:8080/tests/grades.test.html`) para executar a suíte de **57 testes** que cobrem arredondamento em cascata, etapas personalizáveis (pesos e ponto extra/ATEX), metas parciais, comparativo da AF, controle de faltas, ordenação crescente/decrescente, períodos por semestre/ano com agrupamento, resumo em texto, fórmulas simplificadas e persistência/backup JSON.
 
 ---
 
@@ -105,5 +105,5 @@ O projeto não depende de etapas de build nem de pacotes externos (HTML, CSS e J
 │       ├── components.js    # Modais (Períodos letivos, Temas, Configurações, Personalizar etapa, Fórmulas e confirmações) e toasts
 │       └── views.js         # Telas "Minhas Disciplinas" e detalhes da disciplina
 └── tests/
-    └── grades.test.html     # Suíte de 52 testes automatizados no navegador
+    └── grades.test.html     # Suíte de 57 testes automatizados no navegador
 ```

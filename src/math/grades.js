@@ -1471,24 +1471,91 @@
     return `Último backup: há ${diffDays} dias`;
   }
 
+  const SUBJECT_SORT_MODES = [
+    'created',
+    'created_desc',
+    'alpha',
+    'alpha_desc',
+    'lowest_ms',
+    'highest_ms',
+    'least_absences',
+    'most_absences',
+    'least_missed',
+    'most_missed'
+  ];
+
+  const SUBJECT_SORT_META = {
+    created: { criterion: 'created', dir: 'asc', label: 'Mais antigas primeiro' },
+    created_desc: { criterion: 'created', dir: 'desc', label: 'Mais recentes primeiro' },
+    alpha: { criterion: 'alpha', dir: 'asc', label: 'Alfabética (A–Z)' },
+    alpha_desc: { criterion: 'alpha', dir: 'desc', label: 'Alfabética (Z–A)' },
+    lowest_ms: { criterion: 'ms', dir: 'asc', label: 'Menor média primeiro (sem MS ao final)' },
+    highest_ms: { criterion: 'ms', dir: 'desc', label: 'Maior média primeiro (sem MS ao final)' },
+    least_absences: { criterion: 'remaining', dir: 'asc', label: 'Menos faltas restantes primeiro' },
+    most_absences: { criterion: 'remaining', dir: 'desc', label: 'Mais faltas restantes primeiro' },
+    least_missed: { criterion: 'missed', dir: 'asc', label: 'Menos faltas registradas primeiro' },
+    most_missed: { criterion: 'missed', dir: 'desc', label: 'Mais faltas registradas primeiro' }
+  };
+
+  function getSubjectSortMeta(sortMode) {
+    if (typeof sortMode === 'string' && Object.prototype.hasOwnProperty.call(SUBJECT_SORT_META, sortMode)) {
+      return { mode: sortMode, ...SUBJECT_SORT_META[sortMode] };
+    }
+    return { mode: 'created', ...SUBJECT_SORT_META.created };
+  }
+
+  function resolveSubjectSortMode(criterion, dir) {
+    const isDesc = dir === 'desc';
+    if (criterion === 'alpha') return isDesc ? 'alpha_desc' : 'alpha';
+    if (criterion === 'ms') return isDesc ? 'highest_ms' : 'lowest_ms';
+    if (criterion === 'remaining') return isDesc ? 'most_absences' : 'least_absences';
+    if (criterion === 'missed') return isDesc ? 'most_missed' : 'least_missed';
+    return isDesc ? 'created_desc' : 'created';
+  }
+
   /**
    * Ordena uma lista de disciplinas para exibição sem mutar o array original.
-   * Modos: 'created' | 'alpha' | 'lowest_ms' | 'least_absences'
+   * Suporta 10 modos (5 critérios × crescente/decrescente), preservando os 4 IDs legados.
    */
   function sortSubjects(subjects = [], sortMode = 'created') {
     const list = Array.isArray(subjects) ? subjects.slice() : [];
-    if (sortMode === 'created' || list.length <= 1) {
+    if (list.length <= 1) {
       return list;
     }
+
+    const mode = Object.prototype.hasOwnProperty.call(SUBJECT_SORT_META, sortMode) ? sortMode : 'created';
 
     const alphaCompare = (a, b) =>
       String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' });
 
-    if (sortMode === 'alpha') {
-      return list.sort(alphaCompare);
+    if (mode === 'created' || mode === 'created_desc') {
+      const hasAnyTimestamp = list.some((s) => typeof s.createdAt === 'string' && !Number.isNaN(Date.parse(s.createdAt)));
+      if (!hasAnyTimestamp) {
+        return mode === 'created_desc' ? list.reverse() : list;
+      }
+      const indexMap = new Map(list.map((s, idx) => [s, idx]));
+      const timeOf = (s) => {
+        const t = typeof s.createdAt === 'string' ? Date.parse(s.createdAt) : NaN;
+        return Number.isNaN(t) ? 0 : t;
+      };
+      return list.sort((a, b) => {
+        const ta = timeOf(a);
+        const tb = timeOf(b);
+        if (ta !== tb) return mode === 'created' ? ta - tb : tb - ta;
+        // store.js usa unshift (mais recente no índice menor)
+        const ia = indexMap.get(a);
+        const ib = indexMap.get(b);
+        return mode === 'created' ? ib - ia : ia - ib;
+      });
     }
 
-    if (sortMode === 'lowest_ms') {
+    if (mode === 'alpha' || mode === 'alpha_desc') {
+      const sign = mode === 'alpha' ? 1 : -1;
+      return list.sort((a, b) => sign * alphaCompare(a, b));
+    }
+
+    if (mode === 'lowest_ms' || mode === 'highest_ms') {
+      const sign = mode === 'lowest_ms' ? 1 : -1;
       const cache = new Map();
       const getKey = (s) => {
         if (!cache.has(s)) {
@@ -1508,12 +1575,13 @@
         const ka = getKey(a);
         const kb = getKey(b);
         if (ka.group !== kb.group) return ka.group - kb.group;
-        if (ka.val !== kb.val) return ka.val - kb.val;
+        if (ka.group < 2 && ka.val !== kb.val) return sign * (ka.val - kb.val);
         return alphaCompare(a, b);
       });
     }
 
-    if (sortMode === 'least_absences') {
+    if (mode === 'least_absences' || mode === 'most_absences') {
+      const sign = mode === 'least_absences' ? 1 : -1;
       const cache = new Map();
       const getKey = (s) => {
         if (!cache.has(s)) {
@@ -1527,12 +1595,218 @@
         const ka = getKey(a);
         const kb = getKey(b);
         if (ka.group !== kb.group) return ka.group - kb.group;
-        if (ka.val !== kb.val) return ka.val - kb.val;
+        if (ka.group === 0 && ka.val !== kb.val) return sign * (ka.val - kb.val);
+        return alphaCompare(a, b);
+      });
+    }
+
+    if (mode === 'least_missed' || mode === 'most_missed') {
+      const sign = mode === 'least_missed' ? 1 : -1;
+      const cache = new Map();
+      const getKey = (s) => {
+        if (!cache.has(s)) {
+          const att = evaluateAttendance(s);
+          cache.set(s, att.configured ? { group: 0, val: att.absences } : { group: 1, val: Infinity });
+        }
+        return cache.get(s);
+      };
+
+      return list.sort((a, b) => {
+        const ka = getKey(a);
+        const kb = getKey(b);
+        if (ka.group !== kb.group) return ka.group - kb.group;
+        if (ka.group === 0 && ka.val !== kb.val) return sign * (ka.val - kb.val);
         return alphaCompare(a, b);
       });
     }
 
     return list;
+  }
+
+  /**
+   * Formata o nome oficial de um período letivo estruturado: "1º semestre de 2026".
+   */
+  function formatPeriodName(semester, year) {
+    const sem = Number(semester);
+    const yr = Number(year);
+    if ((sem !== 1 && sem !== 2) || !Number.isInteger(yr) || yr < 2000 || yr > 2100) {
+      return '';
+    }
+    return `${sem}º semestre de ${yr}`;
+  }
+
+  /**
+   * Extrai { semester: 1|2, year: 2000..2100 } de um período (campos estruturados ou nome legado).
+   * Retorna null para nomes livres sem semestre/ano reconhecível.
+   */
+  function parsePeriodTerm(period) {
+    if (!period) return null;
+
+    if (typeof period === 'object') {
+      const sem = Number(period.semester);
+      const yr = Number(period.year);
+      if ((sem === 1 || sem === 2) && Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+        return { semester: sem, year: yr };
+      }
+    }
+
+    const rawName = typeof period === 'string' ? period : typeof period.name === 'string' ? period.name : '';
+    const name = rawName.trim();
+    if (!name) return null;
+
+    let match = name.match(/([12])\s*[º°o]?\s*semestre\s*(?:de\s*)?(\d{4})/i);
+    if (match) {
+      const sem = Number(match[1]);
+      const yr = Number(match[2]);
+      if (yr >= 2000 && yr <= 2100) return { semester: sem, year: yr };
+    }
+
+    match = name.match(/\b(\d{4})\s*[.\/-]\s*([12])\b/);
+    if (match) {
+      const yr = Number(match[1]);
+      const sem = Number(match[2]);
+      if (yr >= 2000 && yr <= 2100) return { semester: sem, year: yr };
+    }
+
+    match = name.match(/\b([12])\s*[.\/-]\s*(\d{4})\b/);
+    if (match) {
+      const sem = Number(match[1]);
+      const yr = Number(match[2]);
+      if (yr >= 2000 && yr <= 2100) return { semester: sem, year: yr };
+    }
+
+    return null;
+  }
+
+  /**
+   * Sugere o próximo semestre/ano prático para criação rápida de período.
+   */
+  function suggestNextPeriodTerm(periods = [], nowDate = new Date()) {
+    const terms = (Array.isArray(periods) ? periods : [])
+      .map((p) => parsePeriodTerm(p))
+      .filter(Boolean);
+    const existingKeys = new Set(terms.map((t) => `${t.year}-${t.semester}`));
+
+    let candYear;
+    let candSem;
+    if (terms.length > 0) {
+      terms.sort((a, b) => (a.year !== b.year ? b.year - a.year : b.semester - a.semester));
+      const latest = terms[0];
+      if (latest.semester === 1) {
+        candSem = 2;
+        candYear = latest.year;
+      } else {
+        candSem = 1;
+        candYear = Math.min(2100, latest.year + 1);
+      }
+    } else {
+      const now = nowDate instanceof Date && !Number.isNaN(nowDate.getTime()) ? nowDate : new Date();
+      candYear = now.getFullYear();
+      candSem = now.getMonth() < 6 ? 1 : 2;
+    }
+
+    for (let i = 0; i < 20; i++) {
+      if (!existingKeys.has(`${candYear}-${candSem}`)) {
+        return { semester: candSem, year: candYear };
+      }
+      if (candSem === 1) {
+        candSem = 2;
+      } else {
+        candSem = 1;
+        candYear = Math.min(2100, candYear + 1);
+      }
+    }
+
+    return { semester: candSem, year: candYear };
+  }
+
+  /**
+   * Ordena e agrupa períodos letivos conforme modo ('year_semester' | 'year' | 'semester')
+   * e direção ('asc' | 'desc'). Períodos sem semestre/ano ficam ao final (grupo "Outros").
+   */
+  function sortAndGroupPeriods(periods = [], mode = 'year_semester', dir = 'desc') {
+    const list = Array.isArray(periods) ? periods.slice() : [];
+    const safeMode = mode === 'year' || mode === 'semester' ? mode : 'year_semester';
+    const safeDir = dir === 'asc' ? 'asc' : 'desc';
+    const sign = safeDir === 'asc' ? 1 : -1;
+
+    const alphaCompare = (a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' });
+
+    const parsed = [];
+    const unparsed = [];
+    for (const p of list) {
+      const term = parsePeriodTerm(p);
+      if (term) {
+        parsed.push({ period: p, term });
+      } else {
+        unparsed.push(p);
+      }
+    }
+    unparsed.sort(alphaCompare);
+
+    if (safeMode === 'year_semester') {
+      parsed.sort((a, b) => {
+        if (a.term.year !== b.term.year) return sign * (a.term.year - b.term.year);
+        if (a.term.semester !== b.term.semester) return sign * (a.term.semester - b.term.semester);
+        return alphaCompare(a.period, b.period);
+      });
+      return [
+        {
+          key: 'all',
+          label: null,
+          periods: [...parsed.map((x) => x.period), ...unparsed]
+        }
+      ];
+    }
+
+    if (safeMode === 'year') {
+      const yearMap = new Map();
+      for (const entry of parsed) {
+        const y = entry.term.year;
+        if (!yearMap.has(y)) yearMap.set(y, []);
+        yearMap.get(y).push(entry);
+      }
+      const years = Array.from(yearMap.keys()).sort((a, b) => sign * (a - b));
+      const groups = years.map((y) => {
+        const items = yearMap.get(y).sort((a, b) => {
+          if (a.term.semester !== b.term.semester) return sign * (a.term.semester - b.term.semester);
+          return alphaCompare(a.period, b.period);
+        });
+        return {
+          key: `year_${y}`,
+          label: String(y),
+          periods: items.map((x) => x.period)
+        };
+      });
+      if (unparsed.length > 0) {
+        groups.push({ key: 'other', label: 'Outros', periods: unparsed });
+      }
+      return groups;
+    }
+
+    // safeMode === 'semester'
+    const semOrder = safeDir === 'asc' ? [1, 2] : [2, 1];
+    const groups = [];
+    for (const sem of semOrder) {
+      const items = parsed
+        .filter((e) => e.term.semester === sem)
+        .sort((a, b) => {
+          if (a.term.year !== b.term.year) return sign * (a.term.year - b.term.year);
+          return alphaCompare(a.period, b.period);
+        });
+      if (items.length > 0) {
+        groups.push({
+          key: `sem_${sem}`,
+          label: `${sem}º semestre`,
+          periods: items.map((x) => x.period)
+        });
+      }
+    }
+    if (unparsed.length > 0) {
+      groups.push({ key: 'other', label: 'Outros', periods: unparsed });
+    }
+    return groups;
   }
 
   /**
@@ -1666,7 +1940,14 @@
     evaluateAttendance,
     summarizeSubjects,
     formatLastBackupLabel,
+    SUBJECT_SORT_MODES,
+    getSubjectSortMeta,
+    resolveSubjectSortMode,
     sortSubjects,
+    formatPeriodName,
+    parsePeriodTerm,
+    suggestNextPeriodTerm,
+    sortAndGroupPeriods,
     formatSemesterSummaryText
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -826,6 +826,169 @@
         assertEqual(ev.n1, 9.0, 'cálculo válido após sanitização');
       });
 
+      // 53. Todos os 10 modos de sortSubjects() com pendentes/sem carga ao final e desempate pt-BR
+      test('sortSubjects: todos os 10 modos (crescente/decrescente), pendentes ao final e desempate pt-BR', () => {
+        const s1 = {
+          name: 'Zootecnia',
+          createdAt: '2026-08-01T10:00:00Z',
+          grades: { n1Av1: '8,0', n1Av2: '8,0', n2Av1: '8,0', n2Av2: '8,0' }, // MS 8,0
+          workload: 80, absenceLimitPct: 25, absences: 2 // rem 18, missed 2
+        };
+        const s2 = {
+          name: 'Álgebra',
+          createdAt: '2026-08-02T10:00:00Z',
+          grades: { n1Av1: '5,0', n1Av2: '5,0', n2Av1: '5,0', n2Av2: '5,0' }, // MS 5,0
+          workload: 40, absenceLimitPct: 25, absences: 10 // rem 0, missed 10
+        };
+        const s3 = {
+          name: 'Cálculo',
+          createdAt: '2026-08-03T10:00:00Z',
+          grades: { n1Av1: '5,0', n1Av2: '5,0', n2Av1: '5,0', n2Av2: '5,0' }, // MS 5,0 (empate com Álgebra)
+          workload: 40, absenceLimitPct: 25, absences: 12 // rem -2, missed 12
+        };
+        const s4 = {
+          name: 'Biologia',
+          createdAt: '2026-08-04T10:00:00Z',
+          grades: { n1Av1: '9,0', n1Av2: '', n2Av1: '', n2Av2: '' }, // parcial (sem MS final)
+          workload: null, absenceLimitPct: 25, absences: 0 // sem carga
+        };
+        const s5 = {
+          name: 'Física',
+          createdAt: '2026-08-05T10:00:00Z',
+          grades: { n1Av1: '', n1Av2: '', n2Av1: '', n2Av2: '' }, // pendente
+          workload: null, absenceLimitPct: 25, absences: 0 // sem carga
+        };
+        // Simula array com mais recente primeiro (unshift)
+        const list = [s5, s4, s3, s2, s1];
+        const names = (arr) => arr.map((x) => x.name).join(',');
+
+        assertEqual(names(M.sortSubjects(list, 'created')), 'Zootecnia,Álgebra,Cálculo,Biologia,Física', 'created (antigas primeiro)');
+        assertEqual(names(M.sortSubjects(list, 'created_desc')), 'Física,Biologia,Cálculo,Álgebra,Zootecnia', 'created_desc (recentes primeiro)');
+        assertEqual(names(M.sortSubjects(list, 'alpha')), 'Álgebra,Biologia,Cálculo,Física,Zootecnia', 'alpha A-Z');
+        assertEqual(names(M.sortSubjects(list, 'alpha_desc')), 'Zootecnia,Física,Cálculo,Biologia,Álgebra', 'alpha Z-A');
+        assertEqual(names(M.sortSubjects(list, 'lowest_ms')), 'Álgebra,Cálculo,Zootecnia,Biologia,Física', 'lowest_ms (empate A-Z, parcial/pend no fim)');
+        assertEqual(names(M.sortSubjects(list, 'highest_ms')), 'Zootecnia,Álgebra,Cálculo,Biologia,Física', 'highest_ms (empate A-Z, parcial/pend no fim)');
+        assertEqual(names(M.sortSubjects(list, 'least_absences')), 'Cálculo,Álgebra,Zootecnia,Biologia,Física', 'least_absences (sem carga no fim)');
+        assertEqual(names(M.sortSubjects(list, 'most_absences')), 'Zootecnia,Álgebra,Cálculo,Biologia,Física', 'most_absences (sem carga no fim)');
+        assertEqual(names(M.sortSubjects(list, 'least_missed')), 'Zootecnia,Álgebra,Cálculo,Biologia,Física', 'least_missed (sem carga no fim)');
+        assertEqual(names(M.sortSubjects(list, 'most_missed')), 'Cálculo,Álgebra,Zootecnia,Biologia,Física', 'most_missed (sem carga no fim)');
+        assertEqual(names(M.sortSubjects(list, 'modo_desconhecido')), 'Zootecnia,Álgebra,Cálculo,Biologia,Física', 'fallback para created');
+      });
+
+      // 54. parsePeriodTerm() com formatos variados e texto livre
+      test('parsePeriodTerm reconhece formatos padrão/legados e retorna null para texto livre', () => {
+        const t1 = M.parsePeriodTerm('1º semestre de 2027');
+        assertEqual(`${t1.semester}/${t1.year}`, '1/2027', '1º semestre de 2027');
+        const t2 = M.parsePeriodTerm('2º semestre de 2026');
+        assertEqual(`${t2.semester}/${t2.year}`, '2/2026', '2º semestre de 2026');
+        const t3 = M.parsePeriodTerm('2026.1');
+        assertEqual(`${t3.semester}/${t3.year}`, '1/2026', '2026.1');
+        const t4 = M.parsePeriodTerm('2027/2');
+        assertEqual(`${t4.semester}/${t4.year}`, '2/2027', '2027/2');
+        const t5 = M.parsePeriodTerm('2026-1');
+        assertEqual(`${t5.semester}/${t5.year}`, '1/2026', '2026-1');
+        const t6 = M.parsePeriodTerm({ name: 'Qualquer', semester: 2, year: 2028 });
+        assertEqual(`${t6.semester}/${t6.year}`, '2/2028', 'campos estruturados');
+        assertEqual(M.parsePeriodTerm('Curso de Férias'), null, 'texto livre -> null');
+        assertEqual(M.formatPeriodName(1, 2027), '1º semestre de 2027', 'formatPeriodName');
+      });
+
+      // 55. sortAndGroupPeriods() em year_semester, year e semester (asc/desc) + grupo Outros
+      test('sortAndGroupPeriods ordena e agrupa por ano/semestre, ano e semestre em asc/desc com Outros', () => {
+        const periods = [
+          { id: 'p1', name: '2º semestre de 2026', semester: 2, year: 2026 },
+          { id: 'p2', name: '1º semestre de 2027', semester: 1, year: 2027 },
+          { id: 'p3', name: '2º semestre de 2027', semester: 2, year: 2027 },
+          { id: 'p4', name: '1º semestre de 2026', semester: 1, year: 2026 },
+          { id: 'p5', name: 'Optativas Livres' }
+        ];
+        const ids = (g) => g.periods.map((p) => p.id).join(',');
+
+        const ysDesc = M.sortAndGroupPeriods(periods, 'year_semester', 'desc');
+        assertEqual(ysDesc.length, 1, 'year_semester lista única');
+        assertEqual(ids(ysDesc[0]), 'p3,p2,p1,p4,p5', 'year_semester desc + livre no fim');
+
+        const ysAsc = M.sortAndGroupPeriods(periods, 'year_semester', 'asc');
+        assertEqual(ids(ysAsc[0]), 'p4,p1,p2,p3,p5', 'year_semester asc + livre no fim');
+
+        const yDesc = M.sortAndGroupPeriods(periods, 'year', 'desc');
+        assertEqual(yDesc.map((g) => g.label).join('|'), '2027|2026|Outros', 'year desc grupos');
+        assertEqual(ids(yDesc[0]), 'p3,p2', '2027 desc');
+        assertEqual(ids(yDesc[1]), 'p1,p4', '2026 desc');
+        assertEqual(ids(yDesc[2]), 'p5', 'Outros');
+
+        const yAsc = M.sortAndGroupPeriods(periods, 'year', 'asc');
+        assertEqual(yAsc.map((g) => g.label).join('|'), '2026|2027|Outros', 'year asc grupos');
+        assertEqual(ids(yAsc[0]), 'p4,p1', '2026 asc');
+
+        const sDesc = M.sortAndGroupPeriods(periods, 'semester', 'desc');
+        assertEqual(sDesc.map((g) => g.label).join('|'), '2º semestre|1º semestre|Outros', 'semester desc grupos');
+        assertEqual(ids(sDesc[0]), 'p3,p1', '2º semestre desc');
+        assertEqual(ids(sDesc[1]), 'p2,p4', '1º semestre desc');
+
+        const sAsc = M.sortAndGroupPeriods(periods, 'semester', 'asc');
+        assertEqual(sAsc.map((g) => g.label).join('|'), '1º semestre|2º semestre|Outros', 'semester asc grupos');
+        assertEqual(ids(sAsc[0]), 'p4,p2', '1º semestre asc');
+      });
+
+      // 56. Criação/edição de período por semester + year, bloqueio de duplicata e preservação de disciplinas
+      test('Períodos estruturados validam ano, bloqueiam duplicata e preservam disciplinas ao editar', () => {
+        const st = S.createDefaultState();
+        st.periods = [{ id: 'p_leg', name: '2026.2', createdAt: new Date().toISOString() }];
+        st.activePeriodId = 'p_leg';
+        const sub = S.createSubject(st, 'Química', 'p_leg');
+
+        // Duplicata contra formato legado 2026.2 deve falhar
+        let dupError = null;
+        try {
+          S.createPeriod(st, { semester: 2, year: 2026 });
+        } catch (err) {
+          dupError = err.message;
+        }
+        assertEqual(Boolean(dupError && dupError.includes('já existe')), true, 'bloqueia duplicata contra legado');
+
+        // Ano inválido deve falhar
+        let yrError = null;
+        try {
+          S.createPeriod(st, { semester: 1, year: 1999 });
+        } catch (err) {
+          yrError = err.message;
+        }
+        assertEqual(Boolean(yrError), true, 'bloqueia ano fora de 2000..2100');
+
+        // Criação válida
+        const created = S.createPeriod(st, { semester: 1, year: 2027 });
+        assertEqual(created.name, '1º semestre de 2027', 'nome formatado');
+        assertEqual(created.semester, 1, 'semester salvo');
+        assertEqual(created.year, 2027, 'year salvo');
+
+        // Edição de p_leg para 1º/2026 preserva disciplina vinculada
+        S.updatePeriodTerm(st, 'p_leg', { semester: 1, year: 2026 });
+        assertEqual(st.periods.find((p) => p.id === 'p_leg').name, '1º semestre de 2026', 'período editado');
+        assertEqual(st.subjects.find((s) => s.id === sub.id).periodId, 'p_leg', 'disciplina preservada');
+      });
+
+      // 57. Fallback de preferences legadas e formatSemesterSummaryText com ordenação decrescente
+      test('Retrocompatibilidade de preferences e resumo em texto respeitando ordenação decrescente', () => {
+        const legacy = S.parseBackupJson(JSON.stringify({
+          schemaVersion: 1,
+          theme: 'emerald',
+          preferences: { subjectSort: 'invalido_xyz' },
+          activePeriodId: 'p1',
+          periods: [{ id: 'p1', name: '2026.2' }],
+          subjects: [
+            { id: 'a', periodId: 'p1', name: 'Álgebra', grades: { n1Av1: '5,0', n1Av2: '5,0', n2Av1: '5,0', n2Av2: '5,0' } },
+            { id: 'z', periodId: 'p1', name: 'Zootecnia', grades: { n1Av1: '9,0', n1Av2: '9,0', n2Av1: '9,0', n2Av2: '9,0' } }
+          ]
+        }));
+        assertEqual(legacy.preferences.subjectSort, 'created', 'subjectSort inválido volta para created');
+        assertEqual(legacy.preferences.periodSortMode, 'year_semester', 'default periodSortMode');
+        assertEqual(legacy.preferences.periodSortDir, 'desc', 'default periodSortDir');
+
+        const txt = M.formatSemesterSummaryText('2º semestre de 2026', legacy.subjects, 'highest_ms');
+        assertEqual(txt.indexOf('Zootecnia') < txt.indexOf('Álgebra'), true, 'resumo respeita highest_ms');
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');

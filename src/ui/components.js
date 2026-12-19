@@ -303,101 +303,351 @@
     return match ? `cache ${match[0].toLowerCase()}` : cacheName;
   }
 
+  function openPeriodTermModal({
+    title = 'Editar período letivo',
+    initialSemester = 1,
+    initialYear = new Date().getFullYear(),
+    submitText = 'Salvar',
+    onSubmit
+  }) {
+    let selectedSem = initialSemester === 2 ? 2 : 1;
+
+    openModal({
+      title,
+      bodyHtml: `
+        <form id="edit-period-term-form" class="stage-modal-stack">
+          <div class="period-create-row">
+            <div class="field-group">
+              <span class="field-label">Semestre</span>
+              <div class="segmented-group" role="group" aria-label="Selecionar semestre">
+                <button type="button" class="segmented-btn ${selectedSem === 1 ? 'is-active' : ''}" data-edit-sem="1" aria-pressed="${selectedSem === 1 ? 'true' : 'false'}">1º</button>
+                <button type="button" class="segmented-btn ${selectedSem === 2 ? 'is-active' : ''}" data-edit-sem="2" aria-pressed="${selectedSem === 2 ? 'true' : 'false'}">2º</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="edit-period-year">Ano</label>
+              <input
+                type="text"
+                inputmode="numeric"
+                id="edit-period-year"
+                class="pref-compact-input period-year-input"
+                maxlength="4"
+                placeholder="2026"
+                value="${escapeHtml(initialYear)}"
+                autocomplete="off"
+              >
+            </div>
+          </div>
+          <div class="period-preview-note" id="out-edit-period-preview"></div>
+          <div class="field-error" id="err-edit-period" role="alert"></div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-secondary btn-sm" data-action="cancel">Cancelar</button>
+        <button type="submit" form="edit-period-term-form" class="btn btn-primary btn-sm">${escapeHtml(submitText)}</button>
+      `,
+      onMount(root) {
+        const form = root.querySelector('#edit-period-term-form');
+        const yearInput = root.querySelector('#edit-period-year');
+        const previewEl = root.querySelector('#out-edit-period-preview');
+        const errEl = root.querySelector('#err-edit-period');
+
+        const updatePreview = () => {
+          const yRaw = yearInput.value.trim();
+          const yr = Number(yRaw);
+          if (/^\d{4}$/.test(yRaw) && yr >= 2000 && yr <= 2100) {
+            previewEl.textContent = `Ficará como: ${Pondera.Math.formatPeriodName(selectedSem, yr)}`;
+          } else {
+            previewEl.textContent = 'Informe um ano de 4 dígitos (2000 a 2100).';
+          }
+        };
+
+        root.querySelectorAll('[data-edit-sem]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedSem = Number(btn.getAttribute('data-edit-sem'));
+            root.querySelectorAll('[data-edit-sem]').forEach((b) => {
+              const active = Number(b.getAttribute('data-edit-sem')) === selectedSem;
+              b.classList.toggle('is-active', active);
+              b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            errEl.textContent = '';
+            updatePreview();
+          });
+        });
+
+        yearInput.addEventListener('input', () => {
+          errEl.textContent = '';
+          updatePreview();
+        });
+
+        updatePreview();
+        root.querySelector('[data-action="cancel"]').addEventListener('click', closeModal);
+
+        setTimeout(() => {
+          yearInput.focus();
+          yearInput.select();
+        }, 40);
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const yRaw = yearInput.value.trim();
+          if (!/^\d{4}$/.test(yRaw)) {
+            errEl.textContent = 'Informe um ano válido com 4 dígitos (2000 a 2100).';
+            yearInput.focus();
+            return;
+          }
+          const yr = Number(yRaw);
+          if (yr < 2000 || yr > 2100) {
+            errEl.textContent = 'O ano deve estar entre 2000 e 2100.';
+            yearInput.focus();
+            return;
+          }
+          try {
+            if (typeof onSubmit === 'function') {
+              onSubmit({ semester: selectedSem, year: yr });
+            }
+            closeModal();
+          } catch (err) {
+            errEl.textContent = err.message || 'Não foi possível atualizar o período.';
+          }
+        });
+      }
+    });
+  }
+
   function openPeriodsModal({
     state,
     onSelectPeriod,
     onCreatePeriod,
-    onRenamePeriod,
-    onDeletePeriod
+    onEditPeriod,
+    onDeletePeriod,
+    onChangePeriodSort
   }) {
-    const periodItemsHtml = state.periods
-      .map((period) => {
-        const periodSubjects = state.subjects.filter((s) => s.periodId === period.id);
-        const summary = Pondera.Math.summarizeSubjects(periodSubjects);
-        const isActive = period.id === state.activePeriodId;
+    const prefs = (state && state.preferences) || {};
+    let sortMode = prefs.periodSortMode || 'year_semester';
+    let sortDir = prefs.periodSortDir || 'desc';
+    const suggested = Pondera.Math.suggestNextPeriodTerm(state.periods);
+    let createSem = suggested.semester;
 
-        return `
-          <div class="period-item ${isActive ? 'is-active' : ''}">
-            <button type="button" class="period-item-main" data-select-period="${escapeHtml(period.id)}">
-              <span class="period-item-name">
-                ${escapeHtml(period.name)}${isActive ? ' • Atual' : ''}
-              </span>
-              <span class="period-item-stats">
-                ${summary.total} ${summary.total === 1 ? 'disciplina' : 'disciplinas'} •
-                ${summary.approved} aprov. • ${summary.finalExam} AF • ${summary.failed} reprov.
-              </span>
-            </button>
-            <div class="period-item-actions">
-              <button type="button" class="icon-btn" data-rename-period="${escapeHtml(period.id)}" title="Renomear período" aria-label="Renomear período">
-                ${Pondera.Icons.edit}
-              </button>
-              ${
-                state.periods.length > 1
-                  ? `<button type="button" class="icon-btn icon-btn-danger" data-delete-period="${escapeHtml(period.id)}" title="Excluir período" aria-label="Excluir período">${Pondera.Icons.trash}</button>`
-                  : ''
-              }
+    const renderPeriodGroupsHtml = () => {
+      const groups = Pondera.Math.sortAndGroupPeriods(state.periods, sortMode, sortDir);
+      return groups
+        .map((group) => {
+          const itemsHtml = group.periods
+            .map((period) => {
+              const periodSubjects = state.subjects.filter((s) => s.periodId === period.id);
+              const summary = Pondera.Math.summarizeSubjects(periodSubjects);
+              const isActive = period.id === state.activePeriodId;
+
+              return `
+                <div class="period-item ${isActive ? 'is-active' : ''}">
+                  <button type="button" class="period-item-main" data-select-period="${escapeHtml(period.id)}">
+                    <span class="period-item-name">
+                      ${escapeHtml(period.name)}${isActive ? ' • Atual' : ''}
+                    </span>
+                    <span class="period-item-stats">
+                      ${summary.total} ${summary.total === 1 ? 'disciplina' : 'disciplinas'} •
+                      ${summary.approved} aprov. • ${summary.finalExam} AF • ${summary.failed} reprov.
+                    </span>
+                  </button>
+                  <div class="period-item-actions">
+                    <button type="button" class="icon-btn" data-edit-period="${escapeHtml(period.id)}" title="Editar período" aria-label="Editar período">
+                      ${Pondera.Icons.edit}
+                    </button>
+                    ${
+                      state.periods.length > 1
+                        ? `<button type="button" class="icon-btn icon-btn-danger" data-delete-period="${escapeHtml(period.id)}" title="Excluir período" aria-label="Excluir período">${Pondera.Icons.trash}</button>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+          return `
+            <div class="period-group">
+              ${group.label ? `<div class="period-group-label">${escapeHtml(group.label)}</div>` : ''}
+              <div class="period-list">${itemsHtml}</div>
             </div>
-          </div>
-        `;
-      })
-      .join('');
+          `;
+        })
+        .join('');
+    };
 
     openModal({
       title: 'Períodos letivos',
       bodyHtml: `
-        <p class="privacy-note" style="margin-bottom: 10px;">
+        <p class="privacy-note" style="margin-bottom: 12px;">
           Cada período mantém suas próprias disciplinas e notas separadamente. Semestres anteriores nunca são sobrescritos.
         </p>
-        <div class="period-list">${periodItemsHtml}</div>
-        <form id="new-period-form" class="new-period-row">
-          <input
-            type="text"
-            id="new-period-input"
-            class="text-input"
-            placeholder="Ex.: 1º semestre de 2027"
-            maxlength="60"
-            autocomplete="off"
-          >
-          <button type="submit" class="btn btn-primary btn-sm" style="white-space: nowrap;">
-            ${Pondera.Icons.plus}
-            <span>Criar</span>
-          </button>
+
+        <div class="period-toolbar">
+          <div class="field-group">
+            <label class="field-label" for="period-sort-mode">Organizar por</label>
+            <select id="period-sort-mode" class="select-input select-input--compact">
+              <option value="year_semester" ${sortMode === 'year_semester' ? 'selected' : ''}>Ano e semestre</option>
+              <option value="year" ${sortMode === 'year' ? 'selected' : ''}>Ano</option>
+              <option value="semester" ${sortMode === 'semester' ? 'selected' : ''}>Semestre</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <span class="field-label">Direção</span>
+            <div class="segmented-group" role="group" aria-label="Direção de ordenação dos períodos">
+              <button type="button" class="segmented-btn ${sortDir === 'asc' ? 'is-active' : ''}" data-period-dir="asc" aria-pressed="${sortDir === 'asc' ? 'true' : 'false'}">↑ Crescente</button>
+              <button type="button" class="segmented-btn ${sortDir === 'desc' ? 'is-active' : ''}" data-period-dir="desc" aria-pressed="${sortDir === 'desc' ? 'true' : 'false'}">↓ Decrescente</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="period-groups-container" class="period-groups-container">
+          ${renderPeriodGroupsHtml()}
+        </div>
+
+        <form id="new-period-form" class="period-create-box">
+          <div class="pref-subblock-title">Novo período letivo</div>
+          <div class="period-create-row">
+            <div class="field-group">
+              <span class="field-label">Semestre</span>
+              <div class="segmented-group" role="group" aria-label="Selecionar semestre do novo período">
+                <button type="button" class="segmented-btn ${createSem === 1 ? 'is-active' : ''}" data-create-sem="1" aria-pressed="${createSem === 1 ? 'true' : 'false'}">1º</button>
+                <button type="button" class="segmented-btn ${createSem === 2 ? 'is-active' : ''}" data-create-sem="2" aria-pressed="${createSem === 2 ? 'true' : 'false'}">2º</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="new-period-year">Ano</label>
+              <input
+                type="text"
+                inputmode="numeric"
+                id="new-period-year"
+                class="pref-compact-input period-year-input"
+                maxlength="4"
+                placeholder="2026"
+                value="${escapeHtml(suggested.year)}"
+                autocomplete="off"
+              >
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm period-create-submit" id="btn-create-period">
+              ${Pondera.Icons.plus}
+              <span>Criar</span>
+            </button>
+          </div>
+          <div class="period-preview-note" id="out-new-period-preview"></div>
+          <div class="field-error" id="err-new-period" role="alert"></div>
         </form>
       `,
       onMount(root) {
-        root.querySelectorAll('[data-select-period]').forEach((btn) => {
+        const container = root.querySelector('#period-groups-container');
+        const modeSelect = root.querySelector('#period-sort-mode');
+        const newForm = root.querySelector('#new-period-form');
+        const yearInput = root.querySelector('#new-period-year');
+        const previewEl = root.querySelector('#out-new-period-preview');
+        const errEl = root.querySelector('#err-new-period');
+
+        const bindPeriodItems = () => {
+          container.querySelectorAll('[data-select-period]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = btn.getAttribute('data-select-period');
+              closeModal();
+              onSelectPeriod(id);
+            });
+          });
+
+          container.querySelectorAll('[data-edit-period]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = btn.getAttribute('data-edit-period');
+              onEditPeriod(id);
+            });
+          });
+
+          container.querySelectorAll('[data-delete-period]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = btn.getAttribute('data-delete-period');
+              onDeletePeriod(id);
+            });
+          });
+        };
+
+        const rerenderList = () => {
+          container.innerHTML = renderPeriodGroupsHtml();
+          bindPeriodItems();
+        };
+
+        const updateCreatePreview = () => {
+          const yRaw = yearInput.value.trim();
+          const yr = Number(yRaw);
+          if (/^\d{4}$/.test(yRaw) && yr >= 2000 && yr <= 2100) {
+            previewEl.textContent = `Será criado como: ${Pondera.Math.formatPeriodName(createSem, yr)}`;
+          } else {
+            previewEl.textContent = 'Informe um ano de 4 dígitos (2000 a 2100).';
+          }
+        };
+
+        bindPeriodItems();
+        updateCreatePreview();
+
+        if (modeSelect) {
+          modeSelect.addEventListener('change', () => {
+            sortMode = modeSelect.value;
+            rerenderList();
+            if (typeof onChangePeriodSort === 'function') {
+              onChangePeriodSort({ periodSortMode: sortMode, periodSortDir: sortDir });
+            }
+          });
+        }
+
+        root.querySelectorAll('[data-period-dir]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const id = btn.getAttribute('data-select-period');
-            closeModal();
-            onSelectPeriod(id);
+            sortDir = btn.getAttribute('data-period-dir');
+            root.querySelectorAll('[data-period-dir]').forEach((b) => {
+              const active = b.getAttribute('data-period-dir') === sortDir;
+              b.classList.toggle('is-active', active);
+              b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            rerenderList();
+            if (typeof onChangePeriodSort === 'function') {
+              onChangePeriodSort({ periodSortMode: sortMode, periodSortDir: sortDir });
+            }
           });
         });
 
-        root.querySelectorAll('[data-rename-period]').forEach((btn) => {
+        root.querySelectorAll('[data-create-sem]').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const id = btn.getAttribute('data-rename-period');
-            onRenamePeriod(id);
+            createSem = Number(btn.getAttribute('data-create-sem'));
+            root.querySelectorAll('[data-create-sem]').forEach((b) => {
+              const active = Number(b.getAttribute('data-create-sem')) === createSem;
+              b.classList.toggle('is-active', active);
+              b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            errEl.textContent = '';
+            updateCreatePreview();
           });
         });
 
-        root.querySelectorAll('[data-delete-period]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const id = btn.getAttribute('data-delete-period');
-            onDeletePeriod(id);
-          });
+        yearInput.addEventListener('input', () => {
+          errEl.textContent = '';
+          updateCreatePreview();
         });
 
-        const newPeriodForm = root.querySelector('#new-period-form');
-        const newPeriodInput = root.querySelector('#new-period-input');
-        newPeriodForm.addEventListener('submit', (e) => {
+        newForm.addEventListener('submit', (e) => {
           e.preventDefault();
-          const name = newPeriodInput.value.trim();
-          if (!name) {
-            showToast('Informe o nome do período letivo.', 'error');
-            newPeriodInput.focus();
+          const yRaw = yearInput.value.trim();
+          if (!/^\d{4}$/.test(yRaw)) {
+            errEl.textContent = 'Informe um ano válido com 4 dígitos (2000 a 2100).';
+            yearInput.focus();
             return;
           }
-          onCreatePeriod(name);
+          const yr = Number(yRaw);
+          if (yr < 2000 || yr > 2100) {
+            errEl.textContent = 'O ano deve estar entre 2000 e 2100.';
+            yearInput.focus();
+            return;
+          }
+          try {
+            onCreatePeriod({ semester: createSem, year: yr });
+          } catch (err) {
+            errEl.textContent = err.message || 'Não foi possível criar o período.';
+          }
         });
       }
     });
@@ -417,7 +667,7 @@
     onInstallPWA,
     onRequestResetApp
   }) {
-    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.15.0');
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.16.0');
     const resolvedCache = cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '');
     const cacheLabel = formatCacheShortLabel(resolvedCache);
     const sourceUrl = repoUrl || (Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera');
@@ -427,6 +677,7 @@
       showExactDetails: true,
       subjectSort: 'created'
     };
+    const sortMeta = Pondera.Math.getSubjectSortMeta(prefs.subjectSort);
     const lastBackupText = Pondera.Math.formatLastBackupLabel(state ? state.lastBackupAt : null);
 
     openModal({
@@ -505,13 +756,27 @@
             </label>
 
             <div class="pref-subblock">
-              <label class="pref-subblock-title" for="pref-subject-sort">Ordenação das disciplinas</label>
-              <select id="pref-subject-sort" class="select-input">
-                <option value="created" ${prefs.subjectSort === 'created' ? 'selected' : ''}>Ordem de criação</option>
-                <option value="alpha" ${prefs.subjectSort === 'alpha' ? 'selected' : ''}>Alfabética (A–Z)</option>
-                <option value="lowest_ms" ${prefs.subjectSort === 'lowest_ms' ? 'selected' : ''}>Menor média primeiro</option>
-                <option value="least_absences" ${prefs.subjectSort === 'least_absences' ? 'selected' : ''}>Menos faltas restantes</option>
-              </select>
+              <div class="pref-subblock-title">Ordenação das disciplinas</div>
+              <div class="sort-controls-stack">
+                <div class="field-group">
+                  <label class="field-label" for="pref-sort-criterion">Ordenar por</label>
+                  <select id="pref-sort-criterion" class="select-input">
+                    <option value="created" ${sortMeta.criterion === 'created' ? 'selected' : ''}>Ordem de criação</option>
+                    <option value="alpha" ${sortMeta.criterion === 'alpha' ? 'selected' : ''}>Alfabética</option>
+                    <option value="ms" ${sortMeta.criterion === 'ms' ? 'selected' : ''}>Média (MS)</option>
+                    <option value="remaining" ${sortMeta.criterion === 'remaining' ? 'selected' : ''}>Faltas restantes</option>
+                    <option value="missed" ${sortMeta.criterion === 'missed' ? 'selected' : ''}>Faltas registradas</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <span class="field-label">Direção</span>
+                  <div class="segmented-group" role="group" aria-label="Direção da ordenação das disciplinas">
+                    <button type="button" class="segmented-btn ${sortMeta.dir === 'asc' ? 'is-active' : ''}" data-sort-dir="asc" aria-pressed="${sortMeta.dir === 'asc' ? 'true' : 'false'}">↑ Crescente</button>
+                    <button type="button" class="segmented-btn ${sortMeta.dir === 'desc' ? 'is-active' : ''}" data-sort-dir="desc" aria-pressed="${sortMeta.dir === 'desc' ? 'true' : 'false'}">↓ Decrescente</button>
+                  </div>
+                </div>
+                <div class="pref-subblock-hint sort-legend" id="out-sort-legend">${escapeHtml(sortMeta.label)}</div>
+              </div>
             </div>
           </div>
         </div>
@@ -588,7 +853,10 @@
         const workloadEl = root.querySelector('#pref-default-workload');
         const limitEl = root.querySelector('#pref-default-limit');
         const exactToggleEl = root.querySelector('#pref-show-exact');
-        const sortSelectEl = root.querySelector('#pref-subject-sort');
+        const sortCriterionEl = root.querySelector('#pref-sort-criterion');
+        const sortLegendEl = root.querySelector('#out-sort-legend');
+        let currentSortCriterion = sortMeta.criterion;
+        let currentSortDir = sortMeta.dir;
 
         const syncPrefChips = (val) => {
           root.querySelectorAll('[data-pref-workload]').forEach((chip) => {
@@ -649,11 +917,31 @@
           });
         }
 
-        if (sortSelectEl) {
-          sortSelectEl.addEventListener('change', () => {
-            onUpdatePreferences({ subjectSort: sortSelectEl.value });
+        const applySubjectSortChange = () => {
+          const nextMode = Pondera.Math.resolveSubjectSortMode(currentSortCriterion, currentSortDir);
+          const nextMeta = Pondera.Math.getSubjectSortMeta(nextMode);
+          if (sortLegendEl) sortLegendEl.textContent = nextMeta.label;
+          root.querySelectorAll('[data-sort-dir]').forEach((b) => {
+            const active = b.getAttribute('data-sort-dir') === currentSortDir;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+          onUpdatePreferences({ subjectSort: nextMode });
+        };
+
+        if (sortCriterionEl) {
+          sortCriterionEl.addEventListener('change', () => {
+            currentSortCriterion = sortCriterionEl.value;
+            applySubjectSortChange();
           });
         }
+
+        root.querySelectorAll('[data-sort-dir]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            currentSortDir = btn.getAttribute('data-sort-dir');
+            applySubjectSortChange();
+          });
+        });
 
         const checkUpdateBtn = root.querySelector('#btn-check-update');
         const checkStatusEl = root.querySelector('#out-update-check-status');
@@ -1006,6 +1294,7 @@
     openFormulaModal,
     openThemePickerModal,
     openPeriodsModal,
+    openPeriodTermModal,
     openSettingsModal,
     openStageCustomizeModal,
     formatCacheShortLabel

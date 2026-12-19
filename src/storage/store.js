@@ -10,14 +10,27 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.15.0';
-  const CACHE_VERSION = 'pondera-cache-v15';
+  const APP_VERSION = '1.16.0';
+  const CACHE_VERSION = 'pondera-cache-v16';
   const APP_URL = 'https://patomer27.github.io/pondera/';
   const REPO_URL = 'https://github.com/Patomer27/pondera';
   const MAX_NOTE_LENGTH = 300;
   const MAX_STAGE_ITEMS = 8;
   const MAX_STAGE_LABEL_LENGTH = 12;
-  const VALID_SORT_MODES = new Set(['created', 'alpha', 'lowest_ms', 'least_absences']);
+  const VALID_SORT_MODES = new Set([
+    'created',
+    'created_desc',
+    'alpha',
+    'alpha_desc',
+    'lowest_ms',
+    'highest_ms',
+    'least_absences',
+    'most_absences',
+    'least_missed',
+    'most_missed'
+  ]);
+  const VALID_PERIOD_SORT_MODES = new Set(['year_semester', 'year', 'semester']);
+  const VALID_PERIOD_SORT_DIRS = new Set(['asc', 'desc']);
 
   const THEME_CATALOG = [
     // Escuros (8)
@@ -172,11 +185,15 @@
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
   }
 
-  function getDefaultPeriodName() {
+  function getDefaultPeriodTerm() {
     const now = new Date();
     const year = now.getFullYear();
     const semester = now.getMonth() < 6 ? 1 : 2;
-    return `${semester}º semestre de ${year}`;
+    return { semester, year, name: `${semester}º semestre de ${year}` };
+  }
+
+  function getDefaultPeriodName() {
+    return getDefaultPeriodTerm().name;
   }
 
   function createEmptyGrades() {
@@ -194,13 +211,16 @@
       defaultWorkload: null,
       defaultAbsenceLimitPct: 25,
       showExactDetails: true,
-      subjectSort: 'created'
+      subjectSort: 'created',
+      periodSortMode: 'year_semester',
+      periodSortDir: 'desc'
     };
   }
 
   function createDefaultState() {
     const initialPeriodId = generateId('per');
     const nowIso = new Date().toISOString();
+    const defTerm = getDefaultPeriodTerm();
 
     return {
       schemaVersion: SCHEMA_VERSION,
@@ -211,7 +231,9 @@
       periods: [
         {
           id: initialPeriodId,
-          name: getDefaultPeriodName(),
+          name: defTerm.name,
+          semester: defTerm.semester,
+          year: defTerm.year,
           createdAt: nowIso
         }
       ],
@@ -330,8 +352,31 @@
       showExactDetails: typeof src.showExactDetails === 'boolean' ? src.showExactDetails : true,
       subjectSort: typeof src.subjectSort === 'string' && VALID_SORT_MODES.has(src.subjectSort)
         ? src.subjectSort
-        : 'created'
+        : 'created',
+      periodSortMode:
+        typeof src.periodSortMode === 'string' && VALID_PERIOD_SORT_MODES.has(src.periodSortMode)
+          ? src.periodSortMode
+          : 'year_semester',
+      periodSortDir:
+        typeof src.periodSortDir === 'string' && VALID_PERIOD_SORT_DIRS.has(src.periodSortDir)
+          ? src.periodSortDir
+          : 'desc'
     };
+  }
+
+  function sanitizePeriodRecord(p) {
+    const clean = {
+      id: p.id,
+      name: p.name.trim(),
+      createdAt: typeof p.createdAt === 'string' ? p.createdAt : new Date().toISOString()
+    };
+    const sem = Number(p.semester);
+    const yr = Number(p.year);
+    if ((sem === 1 || sem === 2) && Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+      clean.semester = sem;
+      clean.year = yr;
+    }
+    return clean;
   }
 
   function sanitizeState(raw) {
@@ -343,16 +388,15 @@
     const rawPeriods = Array.isArray(raw.periods) ? raw.periods : [];
     const periods = rawPeriods
       .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim() !== '')
-      .map((p) => ({
-        id: p.id,
-        name: p.name.trim(),
-        createdAt: typeof p.createdAt === 'string' ? p.createdAt : new Date().toISOString()
-      }));
+      .map(sanitizePeriodRecord);
 
     if (periods.length === 0) {
+      const defTerm = getDefaultPeriodTerm();
       periods.push({
         id: generateId('per'),
-        name: getDefaultPeriodName(),
+        name: defTerm.name,
+        semester: defTerm.semester,
+        year: defTerm.year,
         createdAt: new Date().toISOString()
       });
     }
@@ -636,20 +680,94 @@
     return true;
   }
 
-  function createPeriod(state, name, activate = true) {
-    const trimmed = String(name || '').trim();
-    if (!trimmed) {
-      throw new Error('Informe o nome do período letivo.');
+  function validatePeriodTermInput(semester, year) {
+    const sem = Number(semester);
+    if (sem !== 1 && sem !== 2) {
+      throw new Error('Escolha o 1º ou 2º semestre.');
     }
-    const period = {
-      id: generateId('per'),
-      name: trimmed,
-      createdAt: new Date().toISOString()
-    };
+    const yearStr = String(year ?? '').trim();
+    if (!/^\d{4}$/.test(yearStr)) {
+      throw new Error('Informe um ano válido com 4 dígitos (2000 a 2100).');
+    }
+    const yr = Number(yearStr);
+    if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) {
+      throw new Error('O ano deve estar entre 2000 e 2100.');
+    }
+    return { semester: sem, year: yr };
+  }
+
+  function findDuplicatePeriodTerm(state, semester, year, excludePeriodId = null) {
+    const parseTerm = Pondera.Math && typeof Pondera.Math.parsePeriodTerm === 'function'
+      ? Pondera.Math.parsePeriodTerm
+      : null;
+    return state.periods.find((p) => {
+      if (excludePeriodId && p.id === excludePeriodId) return false;
+      const term = parseTerm
+        ? parseTerm(p)
+        : (p.semester === 1 || p.semester === 2) && Number.isInteger(p.year)
+        ? { semester: p.semester, year: p.year }
+        : null;
+      return term && term.semester === semester && term.year === year;
+    });
+  }
+
+  function createPeriod(state, nameOrTerm, activate = true) {
+    let period;
+    if (nameOrTerm && typeof nameOrTerm === 'object') {
+      const { semester, year } = validatePeriodTermInput(nameOrTerm.semester, nameOrTerm.year);
+      const formattedName = `${semester}º semestre de ${year}`;
+      if (findDuplicatePeriodTerm(state, semester, year)) {
+        throw new Error(`O período ${formattedName} já existe.`);
+      }
+      period = {
+        id: generateId('per'),
+        name: formattedName,
+        semester,
+        year,
+        createdAt: new Date().toISOString()
+      };
+    } else {
+      const trimmed = String(nameOrTerm || '').trim();
+      if (!trimmed) {
+        throw new Error('Informe o nome do período letivo.');
+      }
+      const parsedTerm =
+        Pondera.Math && typeof Pondera.Math.parsePeriodTerm === 'function'
+          ? Pondera.Math.parsePeriodTerm(trimmed)
+          : null;
+      if (parsedTerm && findDuplicatePeriodTerm(state, parsedTerm.semester, parsedTerm.year)) {
+        throw new Error(`O período ${parsedTerm.semester}º semestre de ${parsedTerm.year} já existe.`);
+      }
+      period = {
+        id: generateId('per'),
+        name: trimmed,
+        createdAt: new Date().toISOString()
+      };
+      if (parsedTerm) {
+        period.semester = parsedTerm.semester;
+        period.year = parsedTerm.year;
+      }
+    }
+
     state.periods.unshift(period);
     if (activate) {
       state.activePeriodId = period.id;
     }
+    saveState(state);
+    return period;
+  }
+
+  function updatePeriodTerm(state, periodId, { semester, year }) {
+    const period = state.periods.find((p) => p.id === periodId);
+    if (!period) return null;
+    const valid = validatePeriodTermInput(semester, year);
+    const formattedName = `${valid.semester}º semestre de ${valid.year}`;
+    if (findDuplicatePeriodTerm(state, valid.semester, valid.year, periodId)) {
+      throw new Error(`O período ${formattedName} já existe.`);
+    }
+    period.semester = valid.semester;
+    period.year = valid.year;
+    period.name = formattedName;
     saveState(state);
     return period;
   }
@@ -661,7 +779,21 @@
     }
     const period = state.periods.find((p) => p.id === periodId);
     if (!period) return null;
+    const parsedTerm =
+      Pondera.Math && typeof Pondera.Math.parsePeriodTerm === 'function'
+        ? Pondera.Math.parsePeriodTerm(trimmed)
+        : null;
+    if (parsedTerm && findDuplicatePeriodTerm(state, parsedTerm.semester, parsedTerm.year, periodId)) {
+      throw new Error(`O período ${parsedTerm.semester}º semestre de ${parsedTerm.year} já existe.`);
+    }
     period.name = trimmed;
+    if (parsedTerm) {
+      period.semester = parsedTerm.semester;
+      period.year = parsedTerm.year;
+    } else {
+      delete period.semester;
+      delete period.year;
+    }
     saveState(state);
     return period;
   }
@@ -784,6 +916,7 @@
     updateSubjectNote,
     deleteSubject,
     createPeriod,
+    updatePeriodTerm,
     renamePeriod,
     deletePeriod,
     setActivePeriod,
