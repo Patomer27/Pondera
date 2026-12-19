@@ -3253,3 +3253,209 @@ body.has-update-banner .fab-wrap {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* ==========================================================================
+   v1.15.0 Additions: Customizable Stages (Evaluations, Weights & Bonus/ATEX)
+   ========================================================================== */
+.custom-stage-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-default);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.stage-capped-pill {
+  font-size: 0.66rem;
+  font-weight: 650;
+  color: var(--status-af);
+  background-color: var(--status-af-bg);
+  border: 1px solid var(--status-af-border);
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.inputs-grid--single {
+  grid-template-columns: 1fr;
+}
+
+.stage-item-label-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field-weight-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--accent-mint);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-bonus-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--accent-soft);
+  border: 1px dashed var(--accent-border);
+}
+
+.stage-bonus-label-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stage-bonus-tag {
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--accent-mint);
+  white-space: nowrap;
+}
+
+.stage-formula-line {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--accent-mint);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.stage-card-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.stage-customize-btn {
+  color: var(--text-secondary);
+  gap: 5px;
+}
+
+.stage-customize-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Stage Customization Modal */
+.stage-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stage-modal-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-modal-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stage-custom-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-custom-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 98px 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.stage-row-weight-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stage-row-weight-prefix {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.stage-row-weight {
+  padding: 0 8px;
+  text-align: center;
+}
+
+.stage-row-remove {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.stage-row-remove svg {
+  width: 15px;
+  height: 15px;
+}
+
+.stage-row-remove:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stage-bonus-toggle {
+  margin: 0;
+}
+
+.stage-bonus-name-wrap {
+  padding: 0 2px;
+}
+
+.modal-footer-stage {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.modal-footer-stage-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+@media (max-width: 360px) {
+  .stage-custom-row {
+    grid-template-columns: minmax(0, 1fr) 86px 34px;
+  }
+
+  .stage-avg-chip {
+    flex-wrap: wrap;
+  }
+}

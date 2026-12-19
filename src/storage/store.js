@@ -10,11 +10,13 @@
 
   const STORAGE_KEY = 'pondera_app_data_v1';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.14.0';
-  const CACHE_VERSION = 'pondera-cache-v14';
+  const APP_VERSION = '1.15.0';
+  const CACHE_VERSION = 'pondera-cache-v15';
   const APP_URL = 'https://patomer27.github.io/pondera/';
   const REPO_URL = 'https://github.com/Patomer27/pondera';
   const MAX_NOTE_LENGTH = 300;
+  const MAX_STAGE_ITEMS = 8;
+  const MAX_STAGE_LABEL_LENGTH = 12;
   const VALID_SORT_MODES = new Set(['created', 'alpha', 'lowest_ms', 'least_absences']);
 
   const THEME_CATALOG = [
@@ -254,6 +256,65 @@
     return val.slice(0, MAX_NOTE_LENGTH);
   }
 
+  function sanitizeStageLabel(val, fallback) {
+    const trimmed = typeof val === 'string' ? val.trim().slice(0, MAX_STAGE_LABEL_LENGTH) : '';
+    return trimmed || fallback;
+  }
+
+  function sanitizeStageWeight(val) {
+    if (typeof val === 'number') {
+      return Number.isFinite(val) && val > 0 ? Math.round(val * 100) / 100 : 1;
+    }
+    if (typeof val === 'string') {
+      const num = Number(val.trim().replace(',', '.'));
+      return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : 1;
+    }
+    return 1;
+  }
+
+  function sanitizeSingleStageConfig(rawStage, stageKey) {
+    if (!rawStage || typeof rawStage !== 'object') return null;
+    const rawItems = Array.isArray(rawStage.items) ? rawStage.items : [];
+    if (rawItems.length === 0) return null;
+
+    const usedIds = new Set();
+    const items = rawItems.slice(0, MAX_STAGE_ITEMS).map((item, idx) => {
+      const src = item && typeof item === 'object' ? item : {};
+      let id =
+        typeof src.id === 'string' && src.id.trim() !== ''
+          ? src.id.trim().slice(0, 40)
+          : `${stageKey}_${idx + 1}`;
+      if (usedIds.has(id)) {
+        id = `${stageKey}_${idx + 1}_${Math.random().toString(36).slice(2, 5)}`;
+      }
+      usedIds.add(id);
+      const fallbackName = `AV${String(idx + 1).padStart(2, '0')}`;
+      return {
+        id,
+        name: sanitizeStageLabel(src.name, fallbackName),
+        weight: sanitizeStageWeight(src.weight),
+        value: sanitizeGradeField(src.value)
+      };
+    });
+
+    const rawBonus = rawStage.bonus && typeof rawStage.bonus === 'object' ? rawStage.bonus : {};
+    const bonus = {
+      enabled: Boolean(rawBonus.enabled),
+      name: sanitizeStageLabel(rawBonus.name, 'ATEX'),
+      value: sanitizeGradeField(rawBonus.value)
+    };
+
+    return { items, bonus };
+  }
+
+  function sanitizeStageConfig(rawConfig) {
+    if (!rawConfig || typeof rawConfig !== 'object') return null;
+    const n1 = sanitizeSingleStageConfig(rawConfig.n1, 'n1');
+    const n2 = sanitizeSingleStageConfig(rawConfig.n2, 'n2');
+    if (!n1 && !n2) return null;
+    return { n1, n2 };
+  }
+
   function sanitizeLastBackupAt(val) {
     if (typeof val !== 'string' || val.trim() === '') return null;
     const d = new Date(val);
@@ -307,7 +368,8 @@
       .map((s) => {
         const periodId = validPeriodIds.has(s.periodId) ? s.periodId : activePeriodId;
         const g = s.grades && typeof s.grades === 'object' ? s.grades : {};
-        return {
+        const stageConfig = sanitizeStageConfig(s.stageConfig);
+        const cleanSubject = {
           id: s.id,
           periodId,
           name: s.name.trim(),
@@ -325,6 +387,10 @@
           createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
           updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
         };
+        if (stageConfig) {
+          cleanSubject.stageConfig = stageConfig;
+        }
+        return cleanSubject;
       });
 
     return {
@@ -440,6 +506,76 @@
     const subject = state.subjects.find((s) => s.id === subjectId);
     if (!subject) return null;
     subject.grades = createEmptyGrades();
+    if (subject.stageConfig && typeof subject.stageConfig === 'object') {
+      ['n1', 'n2'].forEach((stageKey) => {
+        const cfg = subject.stageConfig[stageKey];
+        if (!cfg) return;
+        if (Array.isArray(cfg.items)) {
+          cfg.items.forEach((it) => {
+            it.value = '';
+          });
+        }
+        if (cfg.bonus && typeof cfg.bonus === 'object') {
+          cfg.bonus.value = '';
+        }
+      });
+    }
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectStageConfig(state, subjectId, stageKey, rawStageConfig) {
+    if (stageKey !== 'n1' && stageKey !== 'n2') return null;
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject) return null;
+
+    const cleanStage = sanitizeSingleStageConfig(rawStageConfig, stageKey);
+    if (cleanStage) {
+      if (!subject.stageConfig || typeof subject.stageConfig !== 'object') {
+        subject.stageConfig = { n1: null, n2: null };
+      }
+      subject.stageConfig[stageKey] = cleanStage;
+    } else {
+      // Restaurar padrão reaproveitando as 2 primeiras avaliações quando disponíveis
+      const prevStage = subject.stageConfig && subject.stageConfig[stageKey];
+      if (prevStage && Array.isArray(prevStage.items)) {
+        subject.grades[`${stageKey}Av1`] = prevStage.items[0] ? sanitizeGradeField(prevStage.items[0].value) : '';
+        subject.grades[`${stageKey}Av2`] = prevStage.items[1] ? sanitizeGradeField(prevStage.items[1].value) : '';
+      }
+      if (subject.stageConfig && typeof subject.stageConfig === 'object') {
+        subject.stageConfig[stageKey] = null;
+        if (!subject.stageConfig.n1 && !subject.stageConfig.n2) {
+          delete subject.stageConfig;
+        }
+      }
+    }
+
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectStageItemValue(state, subjectId, stageKey, itemId, value) {
+    if (stageKey !== 'n1' && stageKey !== 'n2') return null;
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject || !subject.stageConfig || !subject.stageConfig[stageKey]) return null;
+    const item = subject.stageConfig[stageKey].items.find((it) => it.id === itemId);
+    if (!item) return null;
+    item.value = String(value ?? '');
+    subject.updatedAt = new Date().toISOString();
+    saveState(state);
+    return subject;
+  }
+
+  function updateSubjectStageBonusValue(state, subjectId, stageKey, value) {
+    if (stageKey !== 'n1' && stageKey !== 'n2') return null;
+    const subject = state.subjects.find((s) => s.id === subjectId);
+    if (!subject || !subject.stageConfig || !subject.stageConfig[stageKey]) return null;
+    if (!subject.stageConfig[stageKey].bonus) {
+      subject.stageConfig[stageKey].bonus = { enabled: true, name: 'ATEX', value: '' };
+    }
+    subject.stageConfig[stageKey].bonus.value = String(value ?? '');
     subject.updatedAt = new Date().toISOString();
     saveState(state);
     return subject;
@@ -639,6 +775,10 @@
     updateSubjectGrade,
     updateSubjectGradesBatch,
     clearSubjectGrades,
+    updateSubjectStageConfig,
+    updateSubjectStageItemValue,
+    updateSubjectStageBonusValue,
+    sanitizeStageConfig,
     updateSubjectAttendance,
     resetSubjectAbsences,
     updateSubjectNote,

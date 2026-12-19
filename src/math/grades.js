@@ -88,6 +88,18 @@
   }
 
   /**
+   * Formata peso de avaliação no padrão brasileiro sem zeros supérfluos (ex.: 1 -> "1", 0.4 -> "0,4").
+   */
+  function formatWeight(weight) {
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) return '1';
+    const norm = normalizeFloat(weight);
+    if (Math.abs(norm - Math.round(norm)) < 1e-6) {
+      return String(Math.round(norm));
+    }
+    return String(norm).replace('.', ',');
+  }
+
+  /**
    * Formata número no padrão brasileiro com vírgula decimal.
    * Padrão: 1 casa decimal com arredondamento half-up (ex.: 6.95 -> "7,0", 7.02 -> "7,0").
    */
@@ -253,6 +265,508 @@
   function calculateFinalAverage(msRounded, af) {
     if (msRounded === null || af === null) return null;
     return normalizeFloat((msRounded + af) / 2);
+  }
+
+  /**
+   * Constrói o texto da fórmula de uma etapa (estilo Q-Acadêmico).
+   * - Modo padrão: ('AV01'+'AV02')/2
+   * - Modo personalizado: ('AV01'*1+'AV02'*2)/3 + ATEX (omite *1 quando todos os pesos forem 1)
+   */
+  function formatStageFormula(stageSpec) {
+    if (!stageSpec || !stageSpec.isCustom) {
+      return "('AV01'+'AV02')/2";
+    }
+    const items = stageSpec.items || [];
+    if (items.length === 0) return "('AV01'+'AV02')/2";
+
+    const allWeightsOne = items.every((it) => Math.abs(it.weight - 1) < 1e-6);
+    let basePart = '';
+    if (items.length === 1) {
+      basePart = `'${items[0].name}'`;
+    } else if (allWeightsOne) {
+      basePart = `(${items.map((it) => `'${it.name}'`).join('+')})/${items.length}`;
+    } else {
+      const terms = items.map((it) => `'${it.name}'*${formatWeight(it.weight)}`).join('+');
+      basePart = `(${terms})/${formatWeight(stageSpec.totalWeight)}`;
+    }
+
+    const bonusSuffix =
+      stageSpec.bonus && stageSpec.bonus.enabled ? ` + ${stageSpec.bonus.name}` : '';
+    return `${basePart}${bonusSuffix}`;
+  }
+
+  /**
+   * Normaliza e avalia uma etapa (N1 ou N2), no modo padrão ou personalizado.
+   */
+  function evaluateStageSpec(stageKey, stageName, rawGrades = {}, stageConfig = null) {
+    const customStage =
+      stageConfig &&
+      typeof stageConfig === 'object' &&
+      stageConfig[stageKey] &&
+      typeof stageConfig[stageKey] === 'object' &&
+      Array.isArray(stageConfig[stageKey].items) &&
+      stageConfig[stageKey].items.length > 0
+        ? stageConfig[stageKey]
+        : null;
+
+    const isCustom = Boolean(customStage);
+    let items = [];
+    let bonus = {
+      enabled: false,
+      name: 'ATEX',
+      parsed: { state: 'empty', value: null, error: null },
+      value: null,
+      error: null
+    };
+
+    if (isCustom) {
+      items = customStage.items.slice(0, 8).map((item, idx) => {
+        const src = item && typeof item === 'object' ? item : {};
+        const fallbackName = `AV${String(idx + 1).padStart(2, '0')}`;
+        const name =
+          typeof src.name === 'string' && src.name.trim() !== ''
+            ? src.name.trim().slice(0, 12)
+            : fallbackName;
+        const weightNum =
+          typeof src.weight === 'number'
+            ? src.weight
+            : Number(String(src.weight ?? '').trim().replace(',', '.'));
+        const weight =
+          Number.isFinite(weightNum) && weightNum > 0
+            ? Math.round(weightNum * 100) / 100
+            : 1;
+        const parsed = parseGrade(src.value);
+        return {
+          id: typeof src.id === 'string' && src.id.trim() ? src.id.trim() : `${stageKey}_${idx + 1}`,
+          name,
+          weight,
+          parsed,
+          value: parsed.value,
+          error: parsed.error,
+          missingLabel: `${stageName} – ${name}`
+        };
+      });
+
+      const rawBonus = customStage.bonus && typeof customStage.bonus === 'object' ? customStage.bonus : {};
+      const bonusEnabled = Boolean(rawBonus.enabled);
+      const bonusName =
+        typeof rawBonus.name === 'string' && rawBonus.name.trim() !== ''
+          ? rawBonus.name.trim().slice(0, 12)
+          : 'ATEX';
+      const bonusParsed = bonusEnabled
+        ? parseGrade(rawBonus.value)
+        : { state: 'empty', value: null, error: null };
+      bonus = {
+        enabled: bonusEnabled,
+        name: bonusName,
+        parsed: bonusParsed,
+        value: bonusEnabled ? bonusParsed.value : null,
+        error: bonusEnabled ? bonusParsed.error : null
+      };
+    } else {
+      const av1Key = `${stageKey}Av1`;
+      const av2Key = `${stageKey}Av2`;
+      const p1 = parseGrade(rawGrades[av1Key]);
+      const p2 = parseGrade(rawGrades[av2Key]);
+      items = [
+        {
+          id: av1Key,
+          name: 'AV1',
+          weight: 1,
+          parsed: p1,
+          value: p1.value,
+          error: p1.error,
+          missingLabel: `${stageName} – AV1`
+        },
+        {
+          id: av2Key,
+          name: 'AV2',
+          weight: 1,
+          parsed: p2,
+          value: p2.value,
+          error: p2.error,
+          missingLabel: `${stageName} – AV2`
+        }
+      ];
+    }
+
+    const totalWeight = normalizeFloat(items.reduce((acc, it) => acc + it.weight, 0)) || 1;
+    const hasErrors = items.some((it) => Boolean(it.error)) || Boolean(bonus.error);
+    const filledCount = items.filter((it) => it.value !== null).length;
+    const missingItems = items.filter((it) => it.parsed.state === 'empty');
+    const bonusFilled = bonus.enabled && bonus.value !== null;
+    const bonusValue = bonusFilled ? bonus.value : 0;
+
+    let baseExact = null;
+    let rawTotal = null;
+    let capped = false;
+    let exact = null;
+    let rounded = null;
+
+    let partialExact = null;
+    let partialRounded = null;
+    let partialCapped = false;
+
+    if (!hasErrors && missingItems.length === 0) {
+      const weightedSum = items.reduce((sum, it) => sum + it.value * it.weight, 0);
+      baseExact = normalizeFloat(weightedSum / totalWeight);
+      rawTotal = normalizeFloat(baseExact + bonusValue);
+      capped = rawTotal > MAX_GRADE + 1e-9;
+      exact = capped ? MAX_GRADE : rawTotal;
+      rounded = roundHalfUp1(exact);
+    } else if (!hasErrors && (filledCount > 0 || bonusFilled)) {
+      const filledWeightedSum = items.reduce(
+        (sum, it) => (it.value !== null ? sum + it.value * it.weight : sum),
+        0
+      );
+      const filledWeightSum = items.reduce(
+        (sum, it) => (it.value !== null ? sum + it.weight : sum),
+        0
+      );
+      const partialBase = filledWeightSum > 0 ? normalizeFloat(filledWeightedSum / filledWeightSum) : 0;
+      const partialRaw = normalizeFloat(partialBase + bonusValue);
+      partialCapped = partialRaw > MAX_GRADE + 1e-9;
+      partialExact = partialCapped ? MAX_GRADE : partialRaw;
+      partialRounded = roundHalfUp1(partialExact);
+    }
+
+    const spec = {
+      key: stageKey,
+      name: stageName,
+      isCustom,
+      items,
+      bonus,
+      bonusFilled,
+      bonusValue,
+      totalWeight,
+      filledCount,
+      totalCount: items.length,
+      missingItems,
+      hasErrors,
+      baseExact,
+      rawTotal,
+      capped,
+      exact,
+      rounded,
+      partialExact,
+      partialRounded,
+      partialCapped
+    };
+    spec.formulaText = formatStageFormula(spec);
+    return spec;
+  }
+
+  /**
+   * Simula a média de uma etapa substituindo itens vazios por `fillValue` (0, 10 ou nota candidata),
+   * somando o bônus ativo (se preenchido) e aplicando o teto em 10,0.
+   */
+  function simulateStageSpec(stageSpec, fillValue) {
+    const weightedSum = stageSpec.items.reduce((sum, it) => {
+      const v = it.value !== null ? it.value : fillValue;
+      return sum + v * it.weight;
+    }, 0);
+    const base = normalizeFloat(weightedSum / stageSpec.totalWeight);
+    const rawTotal = normalizeFloat(base + stageSpec.bonusValue);
+    const capped = rawTotal > MAX_GRADE + 1e-9;
+    const exact = capped ? MAX_GRADE : rawTotal;
+    const rounded = roundHalfUp1(exact);
+    return { base, rawTotal, capped, exact, rounded };
+  }
+
+  /**
+   * Simula a pipeline em cascata a partir das etapas N1 e N2 (padrão ou personalizadas).
+   */
+  function simulateCascadeFromStages(n1Stage, n2Stage, fillValue) {
+    const n1Sim = simulateStageSpec(n1Stage, fillValue);
+    const n2Sim = simulateStageSpec(n2Stage, fillValue);
+    const msExact = calculateSemesterAverage(n1Sim.rounded, n2Sim.rounded);
+    const ms = roundHalfUp1(msExact);
+    return {
+      n1Raw: n1Sim.exact,
+      n1Rounded: n1Sim.rounded,
+      n2Raw: n2Sim.exact,
+      n2Rounded: n2Sim.rounded,
+      msExact,
+      ms
+    };
+  }
+
+  /**
+   * Busca a menor nota igual (0,0 a 10,0 em passos de 0,1) nas avaliações restantes
+   * usando a própria pipeline em cascata das etapas N1 e N2.
+   */
+  function calculateSafeTargetGradeFromStages(n1Stage, n2Stage, targetRounded) {
+    for (let t = 0; t <= 100; t++) {
+      const candidate = t / 10;
+      const sim = simulateCascadeFromStages(n1Stage, n2Stage, candidate);
+      if (sim.ms >= targetRounded) {
+        return normalizeFloat(candidate);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Calcula a meta para fechar uma etapa (N1 ou N2) com média 7,0 considerando pesos arbitrários e bônus.
+   */
+  function calculateStageTargetFromSpec(stage) {
+    if (!stage || stage.hasErrors || stage.missingItems.length === 0) return null;
+    if (stage.filledCount === 0 && !stage.bonusFilled) return null;
+
+    const filledWeightedSum = stage.items.reduce(
+      (sum, it) => (it.value !== null ? sum + it.value * it.weight : sum),
+      0
+    );
+    const missingWeight = normalizeFloat(
+      stage.missingItems.reduce((sum, it) => sum + it.weight, 0)
+    );
+    if (!missingWeight || missingWeight <= 0) return null;
+
+    const missingCount = stage.missingItems.length;
+    const missingExam = missingCount === 1 ? stage.missingItems[0].name : `${missingCount} restantes`;
+    const missingLabel =
+      missingCount === 1
+        ? stage.missingItems[0].missingLabel
+        : formatMissingList(stage.missingItems.map((it) => it.missingLabel));
+
+    const b = stage.bonusValue;
+    const rawArred = ((TARGET_DIRECT_EXACT - b) * stage.totalWeight - filledWeightedSum) / missingWeight;
+    const rawExata = ((APPROVAL_THRESHOLD - b) * stage.totalWeight - filledWeightedSum) / missingWeight;
+
+    const metaArredRaw = Math.ceil(rawArred * 10 - 1e-9) / 10;
+    const metaExataRaw = Math.ceil(rawExata * 10 - 1e-9) / 10;
+
+    const alreadyGuaranteed = rawArred <= 1e-9;
+    const possible = alreadyGuaranteed || metaArredRaw <= MAX_GRADE;
+    const metaArred = alreadyGuaranteed
+      ? 0
+      : possible
+      ? normalizeFloat(Math.max(0, metaArredRaw))
+      : null;
+    const metaExata = rawExata <= 1e-9
+      ? 0
+      : metaExataRaw <= MAX_GRADE
+      ? normalizeFloat(Math.max(0, metaExataRaw))
+      : null;
+
+    const maxSim = simulateStageSpec(stage, MAX_GRADE);
+    const maxEtapaExact = maxSim.exact;
+    const maxEtapa = maxSim.rounded;
+
+    let message = '';
+    let messageNoExact = '';
+    let shortLabel = '';
+    let shortLabelNoExact = '';
+
+    if (alreadyGuaranteed) {
+      const remainingPhrase =
+        missingCount === 1
+          ? `em ${missingLabel}`
+          : `nas ${missingCount} avaliações restantes`;
+      message = `${stage.name}: média 7,0 já garantida mesmo com 0,0 ${remainingPhrase}!`;
+      messageNoExact = message;
+      shortLabel = `Meta 7,0 já garantida na ${stage.name}!`;
+      shortLabelNoExact = shortLabel;
+    } else if (possible) {
+      const hasDistinctExact = metaExata !== null && Math.abs(metaExata - metaArred) > 1e-6;
+      const exactNote = hasDistinctExact ? ` (exato: ${formatGrade(metaExata)})` : '';
+      if (missingCount === 1) {
+        message = `Para fechar ${stage.name} com 7,0: tire ${formatGrade(metaArred)} em ${missingLabel}${exactNote}.`;
+        messageNoExact = `Para fechar ${stage.name} com 7,0: tire ${formatGrade(metaArred)} em ${missingLabel}.`;
+        shortLabel = `Meta para 7,0: ${formatGrade(metaArred)} em ${missingExam}${exactNote}`;
+        shortLabelNoExact = `Meta para 7,0: ${formatGrade(metaArred)} em ${missingExam}`;
+      } else {
+        message = `Para fechar ${stage.name} com 7,0: média ${formatGrade(metaArred)} nas ${missingCount} avaliações restantes${exactNote}.`;
+        messageNoExact = `Para fechar ${stage.name} com 7,0: média ${formatGrade(metaArred)} nas ${missingCount} avaliações restantes.`;
+        shortLabel = `Meta para 7,0: média ${formatGrade(metaArred)} nas ${missingCount} restantes${exactNote}`;
+        shortLabelNoExact = `Meta para 7,0: média ${formatGrade(metaArred)} nas ${missingCount} restantes`;
+      }
+    } else {
+      const remainingPhrase =
+        missingCount === 1
+          ? `em ${missingLabel}`
+          : `nas ${missingCount} avaliações restantes`;
+      message = `${stage.name}: mesmo com 10,0 ${remainingPhrase}, a média máxima é ${formatGrade(maxEtapa)}.`;
+      messageNoExact = message;
+      shortLabel = `Máx. possível na ${stage.name}: ${formatGrade(maxEtapa)} (abaixo de 7,0)`;
+      shortLabelNoExact = shortLabel;
+    }
+
+    return {
+      stage: stage.name,
+      missingExam,
+      missingLabel,
+      missingCount,
+      alreadyGuaranteed,
+      possible,
+      metaArred,
+      metaExata,
+      maxEtapa,
+      maxEtapaExact,
+      message,
+      messageNoExact,
+      shortLabel,
+      shortLabelNoExact
+    };
+  }
+
+  /**
+   * Calcula a projeção ao vivo para disciplinas parciais usando as etapas N1 e N2 (padrão ou personalizadas).
+   */
+  function calculatePartialProjectionFromStages(n1Stage, n2Stage) {
+    const missingItems = [...n1Stage.missingItems, ...n2Stage.missingItems];
+    const totalCount = n1Stage.totalCount + n2Stage.totalCount;
+    const filledCount = n1Stage.filledCount + n2Stage.filledCount;
+    const hasAnyFilled = filledCount > 0 || n1Stage.bonusFilled || n2Stage.bonusFilled;
+
+    if (!hasAnyFilled || missingItems.length === 0) {
+      return null;
+    }
+
+    const missingFields = missingItems.map((it) => it.id);
+    const missingLabels = missingItems.map((it) => it.missingLabel);
+
+    const zeroSim = simulateCascadeFromStages(n1Stage, n2Stage, MIN_GRADE);
+    const msParcialExact = zeroSim.msExact;
+    const msParcial = zeroSim.ms;
+
+    const maxSim = simulateCascadeFromStages(n1Stage, n2Stage, MAX_GRADE);
+    const msMaximaExact = maxSim.msExact;
+    const msMaxima = maxSim.ms;
+
+    const n1MissingWeightShare =
+      (n1Stage.missingItems.reduce((s, it) => s + it.weight, 0) / n1Stage.totalWeight) *
+      (WEIGHT_N1 / WEIGHT_TOTAL);
+    const n2MissingWeightShare =
+      (n2Stage.missingItems.reduce((s, it) => s + it.weight, 0) / n2Stage.totalWeight) *
+      (WEIGHT_N2 / WEIGHT_TOTAL);
+    const missingWeightSum = normalizeFloat(n1MissingWeightShare + n2MissingWeightShare);
+
+    let situacaoParcialCode = 'failed';
+    let situacaoParcialLabel = 'Parcial · Reprovado direto';
+    let situacaoParcialShort = 'Reprovado direto';
+    let situacaoParcialCardLabel = 'Parcial (Reprov.)';
+    let directGuaranteed = false;
+
+    if (msParcial >= APPROVAL_THRESHOLD) {
+      situacaoParcialCode = 'approved';
+      situacaoParcialLabel = 'Aprovação direta garantida';
+      situacaoParcialShort = 'Aprovado diretamente';
+      situacaoParcialCardLabel = 'Aprov. garantida';
+      directGuaranteed = true;
+    } else if (msParcial >= FINAL_EXAM_MIN_THRESHOLD) {
+      situacaoParcialCode = 'final_exam';
+      situacaoParcialLabel = 'Parcial · Avaliação Final (AF)';
+      situacaoParcialShort = 'AF';
+      situacaoParcialCardLabel = 'Parcial (AF)';
+    }
+
+    const canPassDirect = msMaxima >= APPROVAL_THRESHOLD;
+    const canReachAF = msMaxima >= FINAL_EXAM_MIN_THRESHOLD;
+
+    const neededForDirect = directGuaranteed
+      ? 0
+      : canPassDirect
+      ? calculateSafeTargetGradeFromStages(n1Stage, n2Stage, APPROVAL_THRESHOLD)
+      : null;
+
+    const neededForAF =
+      msParcial >= FINAL_EXAM_MIN_THRESHOLD
+        ? 0
+        : canReachAF
+        ? calculateSafeTargetGradeFromStages(n1Stage, n2Stage, FINAL_EXAM_MIN_THRESHOLD)
+        : null;
+
+    const missingCount = missingLabels.length;
+    const missingText = formatMissingList(missingLabels);
+    const missingLine = missingCount === 1 ? `Falta: ${missingText}` : `Faltam: ${missingText}`;
+
+    let guidanceType = 'needed';
+    let message = '';
+    let targetLabel = null;
+    let neededValue = null;
+
+    if (directGuaranteed) {
+      guidanceType = 'secured';
+      const remainingPhrase =
+        missingCount === 1
+          ? `em ${missingLabels[0]}`
+          : `nas ${missingCount} notas restantes`;
+      message = `Aprovação direta garantida! Mesmo com 0,0 ${remainingPhrase}, sua MS será ${formatGrade(msParcial)} (máx. ${formatGrade(msMaxima)}).`;
+      targetLabel = missingCount === 1 ? `Nota necessária em ${missingLabels[0]}` : 'Média necessária nas restantes';
+      neededValue = 0;
+    } else if (canPassDirect) {
+      guidanceType = 'needed';
+      if (missingCount === 1) {
+        message = `Sem a nota restante: ${situacaoParcialShort} · Para MS 7,0: tire ${formatGrade(neededForDirect)} em ${missingLabels[0]} (máx. ${formatGrade(msMaxima)}).`;
+        targetLabel = `Nota mínima em ${missingLabels[0]}`;
+      } else {
+        message = `Sem as notas restantes: ${situacaoParcialShort} · Para MS 7,0: média ${formatGrade(neededForDirect)} nas ${missingCount} notas restantes (máx. ${formatGrade(msMaxima)}).`;
+        targetLabel = 'Média necessária nas restantes';
+      }
+      neededValue = neededForDirect;
+    } else if (canReachAF) {
+      guidanceType = 'impossible_direct';
+      if (msParcial >= FINAL_EXAM_MIN_THRESHOLD) {
+        const remainingPhrase = missingCount === 1 ? 'na nota restante' : 'nas restantes';
+        message = `Mesmo com 10,0 ${remainingPhrase}, a MS máxima é ${formatGrade(msMaxima)} (AF confirmada).`;
+        targetLabel = 'MS máxima possível';
+        neededValue = msMaxima;
+      } else {
+        if (missingCount === 1) {
+          message = `Sem a nota restante: ${situacaoParcialShort} · Mesmo com 10,0, a MS máxima é ${formatGrade(msMaxima)} (AF confirmada). Para alcançar MS 3,0: tire ${formatGrade(neededForAF)} em ${missingLabels[0]}.`;
+          targetLabel = `Nota mínima em ${missingLabels[0]} (para AF)`;
+        } else {
+          message = `Sem as notas restantes: ${situacaoParcialShort} · Mesmo com 10,0 nas restantes, a MS máxima é ${formatGrade(msMaxima)} (AF confirmada). Para alcançar MS 3,0: média ${formatGrade(neededForAF)} nas ${missingCount} restantes.`;
+          targetLabel = 'Média nas restantes (para AF)';
+        }
+        neededValue = neededForAF;
+      }
+    } else {
+      guidanceType = 'impossible_all';
+      const remainingPhrase = missingCount === 1 ? 'na nota restante' : 'nas restantes';
+      message = `Mesmo com 10,0 ${remainingPhrase}, a MS máxima é ${formatGrade(msMaxima)} — não é mais possível alcançar a AF (reprovação direta confirmada).`;
+      targetLabel = 'MS máxima possível';
+      neededValue = msMaxima;
+    }
+
+    const partialFormulaResult = differsFromRounded(msParcialExact, msParcial)
+      ? `${formatExactGrade(msParcialExact)} → ${formatGrade(msParcial)}`
+      : formatGrade(msParcial);
+    const partialFormulaText = `Prévia (vazios = 0): ((${formatGrade(zeroSim.n1Rounded)} × 2) + (${formatGrade(zeroSim.n2Rounded)} × 3)) ÷ 5 = ${partialFormulaResult}`;
+    const partialFormulaTextNoExact = `Prévia (vazios = 0): ((${formatGrade(zeroSim.n1Rounded)} × 2) + (${formatGrade(zeroSim.n2Rounded)} × 3)) ÷ 5 = ${formatGrade(msParcial)}`;
+
+    return {
+      filledCount,
+      totalCount,
+      missingCount,
+      missingFields,
+      missingLabels,
+      missingLine,
+      missingWeightSum,
+      msParcialExact,
+      msParcial,
+      msMaximaExact,
+      msMaxima,
+      situacaoParcialCode,
+      situacaoParcialLabel,
+      situacaoParcialShort,
+      situacaoParcialCardLabel,
+      directGuaranteed,
+      canPassDirect,
+      canReachAF,
+      neededForDirect,
+      neededForAF,
+      partialFormulaText,
+      partialFormulaTextNoExact,
+      guidance: {
+        type: guidanceType,
+        message,
+        targetLabel,
+        neededValue,
+        achievableDirect: canPassDirect
+      }
+    };
   }
 
   /**
@@ -532,61 +1046,72 @@
   }
 
   /**
-   * Avalia completamente uma disciplina a partir de suas notas brutas (strings ou números ou null).
+   * Avalia completamente uma disciplina a partir de suas notas brutas e configuração opcional de etapas.
+   * - Totalmente retrocompatível: quando stageConfig é omitido/nulo, usa o modo padrão (AV1/AV2 peso 1).
    * - Não grava 0 nem altera as entradas vazias.
-   * - Com 1 a 3 notas: expõe projeção ao vivo em `partial` mantendo `statusCode = 'partial'`, `ms = null` e `needsAF = false`.
-   * - Com 4 notas: fecha a MS com valores exatos de N1/N2 arredondada para 1 casa (IFCE) e determina a situação definitiva.
+   * - Suporta avaliações (1..8), pesos customizados e ponto extra (ATEX) com teto em 10,0 por etapa.
    */
-  function evaluateSubject(rawGrades = {}) {
-    const parsed = {
+  function evaluateSubject(rawGrades = {}, stageConfig = null) {
+    const n1Stage = evaluateStageSpec('n1', 'N1', rawGrades, stageConfig);
+    const n2Stage = evaluateStageSpec('n2', 'N2', rawGrades, stageConfig);
+    const afParsed = parseGrade(rawGrades.af);
+
+    const parsedStd = {
       n1Av1: parseGrade(rawGrades.n1Av1),
       n1Av2: parseGrade(rawGrades.n1Av2),
       n2Av1: parseGrade(rawGrades.n2Av1),
-      n2Av2: parseGrade(rawGrades.n2Av2),
-      af: parseGrade(rawGrades.af)
+      n2Av2: parseGrade(rawGrades.n2Av2)
     };
 
     const errors = {
-      n1Av1: parsed.n1Av1.error,
-      n1Av2: parsed.n1Av2.error,
-      n2Av1: parsed.n2Av1.error,
-      n2Av2: parsed.n2Av2.error,
-      af: parsed.af.error
+      n1Av1: n1Stage.isCustom ? null : n1Stage.items[0].error,
+      n1Av2: n1Stage.isCustom ? null : n1Stage.items[1].error,
+      n2Av1: n2Stage.isCustom ? null : n2Stage.items[0].error,
+      n2Av2: n2Stage.isCustom ? null : n2Stage.items[1].error,
+      af: afParsed.error
     };
 
-    const hasCoreErrors = Boolean(errors.n1Av1 || errors.n1Av2 || errors.n2Av1 || errors.n2Av2);
+    const hasCoreErrors = Boolean(n1Stage.hasErrors || n2Stage.hasErrors);
     const values = {
-      n1Av1: parsed.n1Av1.value,
-      n1Av2: parsed.n1Av2.value,
-      n2Av1: parsed.n2Av1.value,
-      n2Av2: parsed.n2Av2.value,
-      af: parsed.af.value
+      n1Av1: n1Stage.isCustom ? (n1Stage.items[0] ? n1Stage.items[0].value : null) : parsedStd.n1Av1.value,
+      n1Av2: n1Stage.isCustom ? (n1Stage.items[1] ? n1Stage.items[1].value : null) : parsedStd.n1Av2.value,
+      n2Av1: n2Stage.isCustom ? (n2Stage.items[0] ? n2Stage.items[0].value : null) : parsedStd.n2Av1.value,
+      n2Av2: n2Stage.isCustom ? (n2Stage.items[1] ? n2Stage.items[1].value : null) : parsedStd.n2Av2.value,
+      af: afParsed.value
     };
 
-    const missingSpecs = EVALUATION_SPECS.filter((s) => parsed[s.key].state === 'empty');
-    const missingLabels = missingSpecs.map((s) => s.label);
-    const filledCount = EVALUATION_SPECS.filter((s) => values[s.key] !== null).length;
+    const missingItemsAll = [...n1Stage.missingItems, ...n2Stage.missingItems];
+    const missingLabels = missingItemsAll.map((it) => it.missingLabel);
+    const totalEvaluations = n1Stage.totalCount + n2Stage.totalCount;
+    const filledCount = n1Stage.filledCount + n2Stage.filledCount;
+    const hasAnyInput = filledCount > 0 || n1Stage.bonusFilled || n2Stage.bonusFilled;
+
+    const evaluationStatuses = [...n1Stage.items, ...n2Stage.items].map((it) => {
+      if (it.error) return 'invalid';
+      if (it.value !== null) return 'valid';
+      return 'empty';
+    });
 
     // Médias brutas e arredondadas em cascata (1 casa decimal half-up em cada etapa)
-    const n1Exact = calculateStageAverage(values.n1Av1, values.n1Av2);
-    const n2Exact = calculateStageAverage(values.n2Av1, values.n2Av2);
-    const n1 = roundHalfUp1(n1Exact);
-    const n2 = roundHalfUp1(n2Exact);
+    const n1Exact = n1Stage.exact;
+    const n2Exact = n2Stage.exact;
+    const n1 = n1Stage.rounded;
+    const n2 = n2Stage.rounded;
 
     // MS usa N1 e N2 já arredondadas (cascata fiel ao Q-Acadêmico)
     const msExact = hasCoreErrors ? null : calculateSemesterAverage(n1, n2);
     const ms = roundHalfUp1(msExact);
 
-    // Projeção ao vivo quando 1 a 3 notas preenchidas e sem erros nos campos principais
+    // Projeção ao vivo quando há notas faltando e ao menos 1 nota/bônus preenchido sem erros
     const partial =
-      !hasCoreErrors && filledCount > 0 && filledCount < 4
-        ? calculatePartialProjection(values)
+      !hasCoreErrors && hasAnyInput && missingItemsAll.length > 0
+        ? calculatePartialProjectionFromStages(n1Stage, n2Stage)
         : null;
 
-    // Meta dentro da própria etapa (N1 e/ou N2 = 7,0) quando exatamente 1 de 2 provas preenchida
+    // Meta dentro da própria etapa (N1 e/ou N2 = 7,0)
     const stageTargets = {
-      n1: calculateStageTarget('N1', values.n1Av1, values.n1Av2, errors.n1Av1, errors.n1Av2),
-      n2: calculateStageTarget('N2', values.n2Av1, values.n2Av2, errors.n2Av1, errors.n2Av2)
+      n1: calculateStageTargetFromSpec(n1Stage),
+      n2: calculateStageTargetFromSpec(n2Stage)
     };
 
     // Determinação da situação acadêmica semestral
@@ -595,7 +1120,7 @@
     let statusShortLabel = 'Pendente';
     let dashboardBucket = 'pending'; // 'approved' | 'final_exam' | 'failed' | 'pending'
 
-    // Campos da Avaliação Final (só populados quando 4 notas válidas e 3,0 <= MS_arredondada < 7,0)
+    // Campos da Avaliação Final (só populados quando todas as notas válidas e 3,0 <= MS_arredondada < 7,0)
     let needsAF = false;
     let requiredAF = null;
     let mfExact = null;
@@ -608,12 +1133,12 @@
       statusLabel = 'Nota inválida';
       statusShortLabel = 'Revisar';
       dashboardBucket = 'pending';
-    } else if (filledCount === 0) {
+    } else if (!hasAnyInput) {
       statusCode = 'pending';
       statusLabel = 'Pendente';
       statusShortLabel = 'Pendente';
       dashboardBucket = 'pending';
-    } else if (filledCount < 4) {
+    } else if (missingItemsAll.length > 0) {
       statusCode = 'partial';
       statusLabel = partial ? partial.situacaoParcialLabel : 'Parcial';
       statusShortLabel = partial ? partial.situacaoParcialCardLabel : 'Parcial';
@@ -667,7 +1192,15 @@
         }
       : partial
       ? partial.guidance
-      : calculateMissingGuidance(values);
+      : !hasAnyInput
+      ? {
+          type: 'pending',
+          message: 'Preencha as notas de N1 e N2 para ver a prévia ao vivo e calcular sua média semestral.',
+          targetLabel: null,
+          neededValue: null,
+          achievableDirect: true
+        }
+      : null;
 
     // Fórmula preenchida para transparência do cálculo (reflete N1 e N2 arredondadas usadas na cascata)
     let formulaText = 'MS = ((N1 × 2) + (N2 × 3)) ÷ 5';
@@ -701,8 +1234,13 @@
       errors,
       hasCoreErrors,
       filledCount,
-      totalEvaluations: 4,
+      totalEvaluations,
+      evaluationStatuses,
       missingLabels,
+      stages: {
+        n1: n1Stage,
+        n2: n2Stage
+      },
       n1Exact,
       n2Exact,
       msExact,
@@ -890,7 +1428,7 @@
     };
 
     for (const subject of subjects) {
-      const result = evaluateSubject(subject.grades);
+      const result = evaluateSubject(subject.grades, subject.stageConfig);
       if (result.dashboardBucket === 'approved') summary.approved += 1;
       else if (result.dashboardBucket === 'final_exam') summary.finalExam += 1;
       else if (result.dashboardBucket === 'failed') summary.failed += 1;
@@ -954,7 +1492,7 @@
       const cache = new Map();
       const getKey = (s) => {
         if (!cache.has(s)) {
-          const ev = evaluateSubject(s.grades);
+          const ev = evaluateSubject(s.grades, s.stageConfig);
           if (ev.ms !== null) {
             cache.set(s, { group: 0, val: ev.ms });
           } else if (ev.partial) {
@@ -1026,7 +1564,7 @@
     lines.push('');
 
     for (const subject of ordered) {
-      const ev = evaluateSubject(subject.grades);
+      const ev = evaluateSubject(subject.grades, subject.stageConfig);
       const att = evaluateAttendance(subject);
       lines.push(`• ${subject.name}`);
 
@@ -1047,7 +1585,22 @@
       } else if (ev.statusCode === 'invalid') {
         lines.push('  Notas inválidas — revisar');
       } else {
-        lines.push('  Pendente — 0/4 avaliações');
+        lines.push(`  Pendente — 0/${ev.totalEvaluations} avaliações`);
+      }
+
+      const bonusParts = [];
+      if (ev.stages && ev.stages.n1 && ev.stages.n1.bonusFilled) {
+        const bVal = ev.stages.n1.bonusValue;
+        const bStr = differsFromRounded(bVal, roundHalfUp1(bVal)) ? formatExactGrade(bVal) : formatGrade(bVal);
+        bonusParts.push(`N1 ${ev.stages.n1.bonus.name} +${bStr}`);
+      }
+      if (ev.stages && ev.stages.n2 && ev.stages.n2.bonusFilled) {
+        const bVal = ev.stages.n2.bonusValue;
+        const bStr = differsFromRounded(bVal, roundHalfUp1(bVal)) ? formatExactGrade(bVal) : formatGrade(bVal);
+        bonusParts.push(`N2 ${ev.stages.n2.bonus.name} +${bStr}`);
+      }
+      if (bonusParts.length > 0) {
+        lines.push(`  Bônus: ${bonusParts.join(' • ')}`);
       }
 
       if (att.configured) {
@@ -1091,17 +1644,22 @@
     round2,
     differsFromRounded,
     formatGrade,
+    formatWeight,
     formatExactGrade,
     formatInputValue,
     formatMissingList,
+    formatStageFormula,
     parseGrade,
     calculateStageAverage,
     calculateSemesterAverage,
     calculateRequiredAF,
     calculateFinalAverage,
+    evaluateStageSpec,
+    simulateStageSpec,
     simulateCascadeMS,
     calculateSafeTargetGrade,
     calculateStageTarget,
+    calculateStageTargetFromSpec,
     calculatePartialProjection,
     calculateMissingGuidance,
     evaluateSubject,

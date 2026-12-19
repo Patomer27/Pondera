@@ -417,7 +417,7 @@
     onInstallPWA,
     onRequestResetApp
   }) {
-    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.14.0');
+    const versionLabel = appVersion || (Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.15.0');
     const resolvedCache = cacheName || (Pondera.Meta ? Pondera.Meta.CACHE_VERSION : '');
     const cacheLabel = formatCacheShortLabel(resolvedCache);
     const sourceUrl = repoUrl || (Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera');
@@ -687,6 +687,315 @@
     });
   }
 
+  function openStageCustomizeModal({
+    stageKey,
+    stageName,
+    subject,
+    onApply,
+    onRestoreDefault
+  }) {
+    const existingCustom =
+      subject &&
+      subject.stageConfig &&
+      subject.stageConfig[stageKey] &&
+      Array.isArray(subject.stageConfig[stageKey].items) &&
+      subject.stageConfig[stageKey].items.length > 0
+        ? subject.stageConfig[stageKey]
+        : null;
+
+    const draft = {
+      items: existingCustom
+        ? existingCustom.items.map((it, idx) => ({
+            id: it.id || `${stageKey}_${idx + 1}`,
+            name: it.name || `AV${String(idx + 1).padStart(2, '0')}`,
+            weightStr: Pondera.Math.formatWeight(it.weight),
+            value: it.value ?? ''
+          }))
+        : [
+            {
+              id: `${stageKey}_1`,
+              name: 'AV01',
+              weightStr: '1',
+              value: (subject && subject.grades && subject.grades[`${stageKey}Av1`]) || ''
+            },
+            {
+              id: `${stageKey}_2`,
+              name: 'AV02',
+              weightStr: '1',
+              value: (subject && subject.grades && subject.grades[`${stageKey}Av2`]) || ''
+            }
+          ],
+      bonus: existingCustom && existingCustom.bonus
+        ? {
+            enabled: Boolean(existingCustom.bonus.enabled),
+            name: existingCustom.bonus.name || 'ATEX',
+            value: existingCustom.bonus.value ?? ''
+          }
+        : {
+            enabled: false,
+            name: 'ATEX',
+            value: ''
+          }
+    };
+
+    const makeId = (idx) => `${stageKey}_${Date.now().toString(36)}_${idx + 1}`;
+
+    openModal({
+      title: `Personalizar ${stageName}`,
+      bodyHtml: `
+        <div class="stage-modal-stack">
+          <div class="stage-modal-block">
+            <div class="pref-subblock-title">Atalhos rápidos</div>
+            <div class="preset-chips" role="group" aria-label="Atalhos de configuração da etapa">
+              <button type="button" class="preset-chip" data-stage-preset="std">Padrão (1 / 1)</button>
+              <button type="button" class="preset-chip" data-stage-preset="w12">Pesos 1 e 2</button>
+              <button type="button" class="preset-chip" data-stage-preset="three">3 avaliações (1 / 1 / 1)</button>
+            </div>
+          </div>
+
+          <div class="stage-modal-block">
+            <div class="stage-modal-list-head">
+              <span class="pref-subblock-title">Avaliações (<span id="out-stage-items-count">${draft.items.length}</span>/8)</span>
+              <span class="field-hint">Sigla (máx. 12) e peso</span>
+            </div>
+            <div class="stage-custom-list" id="stage-custom-list"></div>
+            <button type="button" class="btn btn-secondary btn-sm btn-full" id="btn-stage-add-item">
+              ${Pondera.Icons.plus}
+              <span>Adicionar avaliação</span>
+            </button>
+          </div>
+
+          <div class="stage-modal-block">
+            <label class="pref-toggle-row stage-bonus-toggle" for="stage-bonus-enabled">
+              <span class="pref-toggle-copy">
+                <span class="pref-subblock-title">Somar ponto extra na etapa</span>
+                <span class="pref-subblock-hint">Adiciona um bônus direto na média da ${escapeHtml(stageName)} (limitada a 10,0).</span>
+              </span>
+              <span class="toggle-switch">
+                <input type="checkbox" id="stage-bonus-enabled" ${draft.bonus.enabled ? 'checked' : ''}>
+                <span class="toggle-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+            <div class="field-group stage-bonus-name-wrap" id="stage-bonus-name-wrap" ${draft.bonus.enabled ? '' : 'hidden'}>
+              <label class="field-label" for="stage-bonus-name">
+                <span>Nome do ponto extra</span>
+                <span class="field-hint">máx. 12</span>
+              </label>
+              <input
+                type="text"
+                id="stage-bonus-name"
+                class="pref-compact-input"
+                maxlength="12"
+                placeholder="ATEX"
+                value="${escapeHtml(draft.bonus.name)}"
+                autocomplete="off"
+              >
+            </div>
+          </div>
+
+          <div class="field-error" id="stage-custom-error" role="alert"></div>
+        </div>
+      `,
+      footerHtml: `
+        <div class="modal-footer-stage">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-stage-restore">Restaurar padrão</button>
+          <div class="modal-footer-stage-right">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="cancel">Cancelar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-stage-apply">Aplicar na etapa</button>
+          </div>
+        </div>
+      `,
+      onMount(root) {
+        const listEl = root.querySelector('#stage-custom-list');
+        const countEl = root.querySelector('#out-stage-items-count');
+        const addBtn = root.querySelector('#btn-stage-add-item');
+        const bonusToggle = root.querySelector('#stage-bonus-enabled');
+        const bonusWrap = root.querySelector('#stage-bonus-name-wrap');
+        const bonusNameInput = root.querySelector('#stage-bonus-name');
+        const errorEl = root.querySelector('#stage-custom-error');
+
+        const syncDraftFromDom = () => {
+          const rows = listEl.querySelectorAll('[data-stage-row-idx]');
+          rows.forEach((row) => {
+            const idx = Number(row.getAttribute('data-stage-row-idx'));
+            if (!draft.items[idx]) return;
+            const nameInput = row.querySelector('[data-item-name]');
+            const weightInput = row.querySelector('[data-item-weight]');
+            if (nameInput) draft.items[idx].name = nameInput.value;
+            if (weightInput) draft.items[idx].weightStr = weightInput.value;
+          });
+          if (bonusToggle) draft.bonus.enabled = bonusToggle.checked;
+          if (bonusNameInput) draft.bonus.name = bonusNameInput.value;
+        };
+
+        const renderRows = () => {
+          listEl.innerHTML = draft.items
+            .map((it, idx) => {
+              const fallbackName = `AV${String(idx + 1).padStart(2, '0')}`;
+              const canRemove = draft.items.length > 1;
+              return `
+                <div class="stage-custom-row" data-stage-row-idx="${idx}">
+                  <input
+                    type="text"
+                    class="pref-compact-input stage-row-name"
+                    data-item-name
+                    maxlength="12"
+                    placeholder="${fallbackName}"
+                    value="${escapeHtml(it.name)}"
+                    aria-label="Nome da avaliação ${idx + 1}"
+                    autocomplete="off"
+                  >
+                  <div class="stage-row-weight-wrap">
+                    <span class="stage-row-weight-prefix">peso</span>
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      class="pref-compact-input stage-row-weight"
+                      data-item-weight
+                      maxlength="6"
+                      placeholder="1"
+                      value="${escapeHtml(it.weightStr)}"
+                      aria-label="Peso da avaliação ${idx + 1}"
+                      autocomplete="off"
+                    >
+                  </div>
+                  <button
+                    type="button"
+                    class="icon-btn icon-btn-danger stage-row-remove"
+                    data-remove-item="${idx}"
+                    aria-label="Remover avaliação ${idx + 1}"
+                    title="Remover avaliação"
+                    ${canRemove ? '' : 'disabled'}
+                  >
+                    ${Pondera.Icons.trash}
+                  </button>
+                </div>
+              `;
+            })
+            .join('');
+
+          if (countEl) countEl.textContent = String(draft.items.length);
+          if (addBtn) addBtn.disabled = draft.items.length >= 8;
+
+          listEl.querySelectorAll('[data-remove-item]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              syncDraftFromDom();
+              const idx = Number(btn.getAttribute('data-remove-item'));
+              if (draft.items.length <= 1) return;
+              draft.items.splice(idx, 1);
+              if (errorEl) errorEl.textContent = '';
+              renderRows();
+            });
+          });
+        };
+
+        renderRows();
+
+        root.querySelectorAll('[data-stage-preset]').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            syncDraftFromDom();
+            const preset = chip.getAttribute('data-stage-preset');
+            const prevValues = draft.items.map((it) => it.value);
+            if (preset === 'std') {
+              draft.items = [
+                { id: makeId(0), name: 'AV01', weightStr: '1', value: prevValues[0] || '' },
+                { id: makeId(1), name: 'AV02', weightStr: '1', value: prevValues[1] || '' }
+              ];
+            } else if (preset === 'w12') {
+              draft.items = [
+                { id: makeId(0), name: 'AV01', weightStr: '1', value: prevValues[0] || '' },
+                { id: makeId(1), name: 'AV02', weightStr: '2', value: prevValues[1] || '' }
+              ];
+            } else if (preset === 'three') {
+              draft.items = [
+                { id: makeId(0), name: 'AV01', weightStr: '1', value: prevValues[0] || '' },
+                { id: makeId(1), name: 'AV02', weightStr: '1', value: prevValues[1] || '' },
+                { id: makeId(2), name: 'AV03', weightStr: '1', value: prevValues[2] || '' }
+              ];
+            }
+            if (errorEl) errorEl.textContent = '';
+            renderRows();
+          });
+        });
+
+        if (addBtn) {
+          addBtn.addEventListener('click', () => {
+            syncDraftFromDom();
+            if (draft.items.length >= 8) return;
+            const nextIdx = draft.items.length;
+            draft.items.push({
+              id: makeId(nextIdx),
+              name: `AV${String(nextIdx + 1).padStart(2, '0')}`,
+              weightStr: '1',
+              value: ''
+            });
+            if (errorEl) errorEl.textContent = '';
+            renderRows();
+          });
+        }
+
+        if (bonusToggle) {
+          bonusToggle.addEventListener('change', () => {
+            draft.bonus.enabled = bonusToggle.checked;
+            if (bonusWrap) bonusWrap.hidden = !bonusToggle.checked;
+          });
+        }
+
+        root.querySelector('[data-action="cancel"]').addEventListener('click', closeModal);
+
+        root.querySelector('#btn-stage-restore').addEventListener('click', () => {
+          closeModal();
+          if (typeof onRestoreDefault === 'function') {
+            onRestoreDefault();
+          }
+        });
+
+        root.querySelector('#btn-stage-apply').addEventListener('click', () => {
+          syncDraftFromDom();
+          const validatedItems = [];
+          for (let i = 0; i < draft.items.length; i++) {
+            const rawW = String(draft.items[i].weightStr || '').trim().replace(',', '.');
+            if (!rawW || !/^\d*(\.\d{1,2})?$/.test(rawW) || rawW === '.') {
+              if (errorEl) {
+                errorEl.textContent = `Informe um peso válido maior que zero na avaliação ${i + 1} (até 2 casas decimais).`;
+              }
+              return;
+            }
+            const weightNum = Number(rawW);
+            if (!Number.isFinite(weightNum) || weightNum <= 0) {
+              if (errorEl) {
+                errorEl.textContent = `O peso da avaliação ${i + 1} deve ser maior que zero.`;
+              }
+              return;
+            }
+            const fallbackName = `AV${String(i + 1).padStart(2, '0')}`;
+            const cleanName = String(draft.items[i].name || '').trim().slice(0, 12) || fallbackName;
+            validatedItems.push({
+              id: draft.items[i].id || makeId(i),
+              name: cleanName,
+              weight: Math.round(weightNum * 100) / 100,
+              value: draft.items[i].value ?? ''
+            });
+          }
+
+          const cleanBonus = {
+            enabled: Boolean(draft.bonus.enabled),
+            name: String(draft.bonus.name || '').trim().slice(0, 12) || 'ATEX',
+            value: draft.bonus.enabled ? (draft.bonus.value ?? '') : ''
+          };
+
+          closeModal();
+          if (typeof onApply === 'function') {
+            onApply({
+              items: validatedItems,
+              bonus: cleanBonus
+            });
+          }
+        });
+      }
+    });
+  }
+
   Pondera.Components = {
     escapeHtml,
     showToast,
@@ -698,6 +1007,7 @@
     openThemePickerModal,
     openPeriodsModal,
     openSettingsModal,
+    openStageCustomizeModal,
     formatCacheShortLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

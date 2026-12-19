@@ -271,7 +271,7 @@
     const saveBtn = document.getElementById('btn-save-subject');
     if (saveBtn) {
       saveBtn.addEventListener('click', () => {
-        const ev = Pondera.Math.evaluateSubject(subject.grades);
+        const ev = Pondera.Math.evaluateSubject(subject.grades, subject.stageConfig);
         const saved = Pondera.Storage.saveState(state);
         if (!saved) {
           showSaveErrorToast();
@@ -307,6 +307,80 @@
             checkLastSave(2500);
           }
         }
+      });
+    });
+
+    // Inputs reativos das etapas personalizadas (avaliações com peso customizado)
+    document.querySelectorAll('[data-stage-item-stage]').forEach((input) => {
+      const stageKey = input.getAttribute('data-stage-item-stage');
+      const itemId = input.getAttribute('data-stage-item-id');
+
+      input.addEventListener('input', () => {
+        Pondera.Storage.updateSubjectStageItemValue(state, subject.id, stageKey, itemId, input.value);
+        checkLastSave(2500);
+        Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
+      });
+
+      input.addEventListener('blur', () => {
+        const parsed = Pondera.Math.parseGrade(input.value);
+        if (parsed.state === 'valid') {
+          const formatted = String(input.value).trim().replace('.', ',');
+          if (formatted !== input.value) {
+            input.value = formatted;
+            Pondera.Storage.updateSubjectStageItemValue(state, subject.id, stageKey, itemId, formatted);
+            checkLastSave(2500);
+          }
+        }
+      });
+    });
+
+    // Inputs reativos de ponto extra (bônus / ATEX)
+    document.querySelectorAll('[data-stage-bonus]').forEach((input) => {
+      const stageKey = input.getAttribute('data-stage-bonus');
+
+      input.addEventListener('input', () => {
+        Pondera.Storage.updateSubjectStageBonusValue(state, subject.id, stageKey, input.value);
+        checkLastSave(2500);
+        Pondera.Views.updateSubjectDetailOutputs(subject, state.preferences);
+      });
+
+      input.addEventListener('blur', () => {
+        const parsed = Pondera.Math.parseGrade(input.value);
+        if (parsed.state === 'valid') {
+          const formatted = String(input.value).trim().replace('.', ',');
+          if (formatted !== input.value) {
+            input.value = formatted;
+            Pondera.Storage.updateSubjectStageBonusValue(state, subject.id, stageKey, formatted);
+            checkLastSave(2500);
+          }
+        }
+      });
+    });
+
+    // Botões de personalização independente das etapas N1 e N2
+    document.querySelectorAll('[data-customize-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const stageKey = btn.getAttribute('data-customize-stage');
+        const stageName = stageKey === 'n1' ? 'N1' : 'N2';
+        Pondera.Components.openStageCustomizeModal({
+          stageKey,
+          stageName,
+          subject,
+          onApply(cfg) {
+            Pondera.Storage.updateSubjectStageConfig(state, subject.id, stageKey, cfg);
+            render();
+            if (checkLastSave()) {
+              Pondera.Components.showToast(`Etapa ${stageName} personalizada.`);
+            }
+          },
+          onRestoreDefault() {
+            Pondera.Storage.updateSubjectStageConfig(state, subject.id, stageKey, null);
+            render();
+            if (checkLastSave()) {
+              Pondera.Components.showToast(`Etapa ${stageName} restaurada para o padrão.`);
+            }
+          }
+        });
       });
     });
 
@@ -852,8 +926,8 @@
   }
 
   function openSettings() {
-    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.14.0';
-    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v14';
+    const appVersion = Pondera.Meta ? Pondera.Meta.APP_VERSION : '1.15.0';
+    const fallbackCache = Pondera.Meta ? Pondera.Meta.CACHE_VERSION : 'pondera-cache-v15';
     const repoUrl = Pondera.Meta ? Pondera.Meta.REPO_URL : 'https://github.com/Patomer27/pondera';
 
     Pondera.Components.openSettingsModal({

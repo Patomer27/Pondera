@@ -44,7 +44,7 @@
 
     const cardsHtml = periodSubjects
       .map((subject) => {
-        const ev = evaluateSubject(subject.grades);
+        const ev = evaluateSubject(subject.grades, subject.stageConfig);
         const att = evaluateAttendance(subject);
         const badge = getCardBadgeMeta(ev);
         const attTagHtml =
@@ -81,17 +81,17 @@
 
         const evalProgressLabel = isPartial
           ? ev.partial.missingCount === 1
-            ? `${ev.filledCount}/4 • Falta: ${ev.partial.missingLabels[0]}`
-            : `${ev.filledCount}/4 • Faltam ${ev.partial.missingCount}`
+            ? `${ev.filledCount}/${ev.totalEvaluations} • Falta: ${ev.partial.missingLabels[0]}`
+            : `${ev.filledCount}/${ev.totalEvaluations} • Faltam ${ev.partial.missingCount}`
           : ev.statusCode === 'pending'
-          ? '0/4 • Faltam 4 avaliações'
-          : `${ev.filledCount}/4 avaliações`;
+          ? `0/${ev.totalEvaluations} • Faltam ${ev.totalEvaluations} avaliações`
+          : `${ev.filledCount}/${ev.totalEvaluations} avaliações`;
 
-        const fieldKeys = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2'];
-        const segmentsHtml = fieldKeys
-          .map((key) => {
-            if (ev.errors[key]) return '<span class="eval-segment is-invalid"></span>';
-            if (ev.values[key] !== null) return '<span class="eval-segment is-filled"></span>';
+        const statuses = Array.isArray(ev.evaluationStatuses) ? ev.evaluationStatuses : [];
+        const segmentsHtml = statuses
+          .map((st) => {
+            if (st === 'invalid') return '<span class="eval-segment is-invalid"></span>';
+            if (st === 'valid') return '<span class="eval-segment is-filled"></span>';
             return '<span class="eval-segment"></span>';
           })
           .join('');
@@ -231,6 +231,167 @@
     `;
   }
 
+  function renderStageCardHtml(stageKey, stageTitle, weightLabel, stageSpec, subject) {
+    const { escapeHtml } = Pondera.Components;
+    const { formatGrade, formatWeight } = Pondera.Math;
+    const icons = Pondera.Icons;
+    const isCustom = Boolean(stageSpec && stageSpec.isCustom);
+
+    let inputsHtml = '';
+    if (!isCustom) {
+      const av1Field = `${stageKey}Av1`;
+      const av2Field = `${stageKey}Av2`;
+      const av1Placeholder = stageKey === 'n1' ? 'Ex.: 5,6' : 'Ex.: 10,0';
+      const av2Placeholder = stageKey === 'n1' ? 'Ex.: 7,0' : 'Ex.: 5,0';
+      inputsHtml = `
+        <div class="inputs-grid">
+          <div class="field-group">
+            <label class="field-label" for="input-${av1Field}">
+              <span>AV1</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-${av1Field}"
+              data-grade-field="${av1Field}"
+              class="grade-input"
+              placeholder="${av1Placeholder}"
+              value="${escapeHtml(subject.grades[av1Field])}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-${av1Field}"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-${av2Field}">
+              <span>AV2</span>
+              <span class="field-hint">0 a 10</span>
+            </label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="input-${av2Field}"
+              data-grade-field="${av2Field}"
+              class="grade-input"
+              placeholder="${av2Placeholder}"
+              value="${escapeHtml(subject.grades[av2Field])}"
+              autocomplete="off"
+            >
+            <div class="field-error" id="err-${av2Field}"></div>
+          </div>
+        </div>
+      `;
+    } else {
+      const rawStage = subject.stageConfig && subject.stageConfig[stageKey];
+      const rawItems = rawStage && Array.isArray(rawStage.items) ? rawStage.items : [];
+      const itemsHtml = stageSpec.items
+        .map((it, idx) => {
+          const rawVal = rawItems[idx] ? rawItems[idx].value : '';
+          const weightText = formatWeight(it.weight);
+          return `
+            <div class="field-group">
+              <label class="field-label" for="input-stage-${stageKey}-${idx}">
+                <span class="stage-item-label-name">${escapeHtml(it.name)}</span>
+                <span class="field-weight-badge">peso ${escapeHtml(weightText)}</span>
+              </label>
+              <input
+                type="text"
+                inputmode="decimal"
+                id="input-stage-${stageKey}-${idx}"
+                data-stage-item-stage="${stageKey}"
+                data-stage-item-id="${escapeHtml(it.id)}"
+                class="grade-input"
+                placeholder="0 a 10"
+                value="${escapeHtml(rawVal)}"
+                autocomplete="off"
+              >
+              <div class="field-error" id="err-stage-${stageKey}-${idx}"></div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const bonusHtml =
+        stageSpec.bonus && stageSpec.bonus.enabled
+          ? `
+            <div class="stage-bonus-box">
+              <div class="field-group">
+                <label class="field-label" for="input-bonus-${stageKey}">
+                  <span class="stage-bonus-label-text">
+                    <span>${escapeHtml(stageSpec.bonus.name)}</span>
+                    <span class="stage-bonus-tag">+ na média</span>
+                  </span>
+                  <span class="field-hint">0 a 10</span>
+                </label>
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  id="input-bonus-${stageKey}"
+                  data-stage-bonus="${stageKey}"
+                  class="grade-input"
+                  placeholder="Ex.: 1,0"
+                  value="${escapeHtml(rawStage && rawStage.bonus ? rawStage.bonus.value : '')}"
+                  autocomplete="off"
+                >
+                <div class="field-error" id="err-bonus-${stageKey}"></div>
+              </div>
+            </div>
+          `
+          : '';
+
+      inputsHtml = `
+        <div class="inputs-grid ${stageSpec.items.length === 1 ? 'inputs-grid--single' : ''}">
+          ${itemsHtml}
+        </div>
+        ${bonusHtml}
+      `;
+    }
+
+    const avgDisplay =
+      stageSpec.rounded !== null
+        ? formatGrade(stageSpec.rounded)
+        : isCustom && stageSpec.partialRounded !== null
+        ? formatGrade(stageSpec.partialRounded)
+        : '—';
+
+    return `
+      <section class="card" id="card-stage-${stageKey}" aria-label="${stageTitle} com ${weightLabel.toLowerCase()}">
+        <div class="card-head">
+          <div class="card-title-group">
+            <h2 class="card-title">${stageTitle}</h2>
+            <span class="weight-pill">${weightLabel}</span>
+            ${isCustom ? '<span class="custom-stage-pill">Personalizada</span>' : ''}
+          </div>
+          <div class="stage-avg-chip">
+            <span class="stage-avg-label">Média ${stageKey.toUpperCase()}</span>
+            <span class="stage-avg-value" id="out-${stageKey}-avg">${avgDisplay}</span>
+            <span class="exact-note exact-note--stage" id="out-${stageKey}-partial-tag" hidden>(parcial)</span>
+            <span class="exact-note exact-note--stage" id="out-${stageKey}-exact" hidden></span>
+            <span class="stage-capped-pill" id="out-${stageKey}-capped" hidden>Limitada a 10,0</span>
+          </div>
+        </div>
+
+        ${inputsHtml}
+
+        <div class="stage-formula-line" id="out-${stageKey}-formula" ${isCustom ? '' : 'hidden'}></div>
+        <div class="stage-target-hint" id="out-${stageKey}-stage-target" hidden></div>
+
+        <div class="stage-card-footer">
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs stage-customize-btn"
+            id="btn-customize-${stageKey}"
+            data-customize-stage="${stageKey}"
+          >
+            ${icons.edit}
+            <span>${isCustom ? 'Editar etapa' : 'Personalizar etapa'}</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
   /**
    * Renderiza a tela individual da disciplina (com campos reativos que preservam o foco).
    */
@@ -240,7 +401,7 @@
     const icons = Pondera.Icons;
 
     const period = state.periods.find((p) => p.id === subject.periodId);
-    const ev = evaluateSubject(subject.grades);
+    const ev = evaluateSubject(subject.grades, subject.stageConfig);
 
     return `
       <div class="detail-topbar">
@@ -305,112 +466,10 @@
       </section>
 
       <!-- Card: Etapa N1 — Peso 2 -->
-      <section class="card" aria-label="Etapa N1 com peso 2">
-        <div class="card-head">
-          <div class="card-title-group">
-            <h2 class="card-title">Etapa N1</h2>
-            <span class="weight-pill">Peso 2</span>
-          </div>
-          <div class="stage-avg-chip">
-            <span class="stage-avg-label">Média N1</span>
-            <span class="stage-avg-value" id="out-n1-avg">${formatGrade(ev.n1)}</span>
-            <span class="exact-note exact-note--stage" id="out-n1-exact" hidden></span>
-          </div>
-        </div>
-
-        <div class="inputs-grid">
-          <div class="field-group">
-            <label class="field-label" for="input-n1Av1">
-              <span>AV1</span>
-              <span class="field-hint">0 a 10</span>
-            </label>
-            <input
-              type="text"
-              inputmode="decimal"
-              id="input-n1Av1"
-              data-grade-field="n1Av1"
-              class="grade-input"
-              placeholder="Ex.: 5,6"
-              value="${escapeHtml(subject.grades.n1Av1)}"
-              autocomplete="off"
-            >
-            <div class="field-error" id="err-n1Av1"></div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="input-n1Av2">
-              <span>AV2</span>
-              <span class="field-hint">0 a 10</span>
-            </label>
-            <input
-              type="text"
-              inputmode="decimal"
-              id="input-n1Av2"
-              data-grade-field="n1Av2"
-              class="grade-input"
-              placeholder="Ex.: 7,0"
-              value="${escapeHtml(subject.grades.n1Av2)}"
-              autocomplete="off"
-            >
-            <div class="field-error" id="err-n1Av2"></div>
-          </div>
-        </div>
-        <div class="stage-target-hint" id="out-n1-stage-target" hidden></div>
-      </section>
+      ${renderStageCardHtml('n1', 'Etapa N1', 'Peso 2', ev.stages.n1, subject)}
 
       <!-- Card: Etapa N2 — Peso 3 -->
-      <section class="card" aria-label="Etapa N2 com peso 3">
-        <div class="card-head">
-          <div class="card-title-group">
-            <h2 class="card-title">Etapa N2</h2>
-            <span class="weight-pill">Peso 3</span>
-          </div>
-          <div class="stage-avg-chip">
-            <span class="stage-avg-label">Média N2</span>
-            <span class="stage-avg-value" id="out-n2-avg">${formatGrade(ev.n2)}</span>
-            <span class="exact-note exact-note--stage" id="out-n2-exact" hidden></span>
-          </div>
-        </div>
-
-        <div class="inputs-grid">
-          <div class="field-group">
-            <label class="field-label" for="input-n2Av1">
-              <span>AV1</span>
-              <span class="field-hint">0 a 10</span>
-            </label>
-            <input
-              type="text"
-              inputmode="decimal"
-              id="input-n2Av1"
-              data-grade-field="n2Av1"
-              class="grade-input"
-              placeholder="Ex.: 10,0"
-              value="${escapeHtml(subject.grades.n2Av1)}"
-              autocomplete="off"
-            >
-            <div class="field-error" id="err-n2Av1"></div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="input-n2Av2">
-              <span>AV2</span>
-              <span class="field-hint">0 a 10</span>
-            </label>
-            <input
-              type="text"
-              inputmode="decimal"
-              id="input-n2Av2"
-              data-grade-field="n2Av2"
-              class="grade-input"
-              placeholder="Ex.: 5,0"
-              value="${escapeHtml(subject.grades.n2Av2)}"
-              autocomplete="off"
-            >
-            <div class="field-error" id="err-n2Av2"></div>
-          </div>
-        </div>
-        <div class="stage-target-hint" id="out-n2-stage-target" hidden></div>
-      </section>
+      ${renderStageCardHtml('n2', 'Etapa N2', 'Peso 3', ev.stages.n2, subject)}
 
       <!-- Card Condicional: Avaliação Final (AF) — somente quando 3,0 <= MS < 7,0 -->
       <section class="card card--af" id="section-af" aria-label="Avaliação Final" ${ev.needsAF ? '' : 'hidden'}>
@@ -662,10 +721,10 @@
         ? preferences.showExactDetails
         : true;
 
-    const ev = evaluateSubject(subject.grades);
+    const ev = evaluateSubject(subject.grades, subject.stageConfig);
     const isPartial = ev.statusCode === 'partial' && Boolean(ev.partial);
 
-    // 1. Erros e estado visual dos inputs
+    // 1. Erros e estado visual dos inputs (padrão + etapas personalizadas + AF)
     const allFields = ['n1Av1', 'n1Av2', 'n2Av1', 'n2Av2', 'af'];
     for (const field of allFields) {
       const inputEl = document.getElementById(`input-${field}`);
@@ -678,25 +737,84 @@
       }
     }
 
-    // 2. Médias das etapas (com transparência discreta quando valor exato difere)
-    const n1El = document.getElementById('out-n1-avg');
-    const n2El = document.getElementById('out-n2-avg');
-    const n1ExactEl = document.getElementById('out-n1-exact');
-    const n2ExactEl = document.getElementById('out-n2-exact');
+    ['n1', 'n2'].forEach((stageKey) => {
+      const stage = ev.stages && ev.stages[stageKey];
+      if (!stage || !stage.isCustom) return;
+      stage.items.forEach((it, idx) => {
+        const inputEl = document.getElementById(`input-stage-${stageKey}-${idx}`);
+        const errEl = document.getElementById(`err-stage-${stageKey}-${idx}`);
+        if (inputEl) inputEl.classList.toggle('is-invalid', Boolean(it.error));
+        if (errEl) errEl.textContent = it.error || '';
+      });
+      if (stage.bonus && stage.bonus.enabled) {
+        const bInput = document.getElementById(`input-bonus-${stageKey}`);
+        const bErr = document.getElementById(`err-bonus-${stageKey}`);
+        if (bInput) bInput.classList.toggle('is-invalid', Boolean(stage.bonus.error));
+        if (bErr) bErr.textContent = stage.bonus.error || '';
+      }
+    });
 
-    if (n1El) n1El.textContent = formatGrade(ev.n1);
-    if (n2El) n2El.textContent = formatGrade(ev.n2);
+    // 2. Médias das etapas (com transparência discreta, parcial customizada, teto 10,0 e fórmula segura via textContent)
+    ['n1', 'n2'].forEach((stageKey) => {
+      const stage = ev.stages && ev.stages[stageKey];
+      const avgEl = document.getElementById(`out-${stageKey}-avg`);
+      const partialTagEl = document.getElementById(`out-${stageKey}-partial-tag`);
+      const exactEl = document.getElementById(`out-${stageKey}-exact`);
+      const cappedEl = document.getElementById(`out-${stageKey}-capped`);
+      const formulaLineEl = document.getElementById(`out-${stageKey}-formula`);
 
-    if (n1ExactEl) {
-      const showN1Exact = showExact && ev.n1Exact !== null && differsFromRounded(ev.n1Exact, ev.n1);
-      n1ExactEl.hidden = !showN1Exact;
-      n1ExactEl.textContent = showN1Exact ? `(Exato: ${formatExactGrade(ev.n1Exact)})` : '';
-    }
-    if (n2ExactEl) {
-      const showN2Exact = showExact && ev.n2Exact !== null && differsFromRounded(ev.n2Exact, ev.n2);
-      n2ExactEl.hidden = !showN2Exact;
-      n2ExactEl.textContent = showN2Exact ? `(Exato: ${formatExactGrade(ev.n2Exact)})` : '';
-    }
+      const isStageComplete = stage && stage.rounded !== null;
+      const isStageCustomPartial = stage && stage.isCustom && !isStageComplete && stage.partialRounded !== null;
+
+      if (avgEl) {
+        if (isStageComplete) {
+          avgEl.textContent = formatGrade(stage.rounded);
+        } else if (isStageCustomPartial) {
+          avgEl.textContent = formatGrade(stage.partialRounded);
+        } else {
+          avgEl.textContent = '—';
+        }
+      }
+
+      if (partialTagEl) {
+        partialTagEl.hidden = !isStageCustomPartial;
+      }
+
+      if (exactEl) {
+        if (showExact && isStageComplete && stage.exact !== null && differsFromRounded(stage.exact, stage.rounded)) {
+          exactEl.hidden = false;
+          exactEl.textContent = `(Exato: ${formatExactGrade(stage.exact)})`;
+        } else if (
+          showExact &&
+          isStageCustomPartial &&
+          stage.partialExact !== null &&
+          differsFromRounded(stage.partialExact, stage.partialRounded)
+        ) {
+          exactEl.hidden = false;
+          exactEl.textContent = `(Exato: ${formatExactGrade(stage.partialExact)})`;
+        } else {
+          exactEl.hidden = true;
+          exactEl.textContent = '';
+        }
+      }
+
+      if (cappedEl) {
+        const showCapped = Boolean(
+          stage && ((isStageComplete && stage.capped) || (isStageCustomPartial && stage.partialCapped))
+        );
+        cappedEl.hidden = !showCapped;
+      }
+
+      if (formulaLineEl) {
+        if (stage && stage.isCustom) {
+          formulaLineEl.hidden = false;
+          formulaLineEl.textContent = `Fórmula: ${stage.formulaText}`;
+        } else {
+          formulaLineEl.hidden = true;
+          formulaLineEl.textContent = '';
+        }
+      }
+    });
 
     // Metas discretas dentro dos próprios cards Etapa N1 e Etapa N2
     const n1StageTargetEl = document.getElementById('out-n1-stage-target');
@@ -790,11 +908,11 @@
         msSublineEl.textContent = 'Média arredondada inferior a 3,0 — reprovação direta.';
       } else if (isPartial) {
         const suffix = ev.partial.missingCount === 1 ? 'sem a nota restante' : 'sem as notas restantes';
-        msSublineEl.textContent = `${ev.filledCount} de 4 avaliações · prévia ao vivo (${suffix}).`;
+        msSublineEl.textContent = `${ev.filledCount} de ${ev.totalEvaluations} avaliações · prévia ao vivo (${suffix}).`;
       } else if (ev.statusCode === 'invalid') {
         msSublineEl.textContent = 'Revise os campos com notas inválidas (0 a 10).';
       } else {
-        msSublineEl.textContent = '0 de 4 avaliações preenchidas.';
+        msSublineEl.textContent = `0 de ${ev.totalEvaluations} avaliações preenchidas.`;
       }
     }
 
@@ -804,7 +922,7 @@
         missingTextEl.textContent = ev.partial.missingLine;
       } else if (ev.statusCode === 'pending') {
         missingStripEl.hidden = false;
-        missingTextEl.textContent = `Faltam as 4 avaliações: ${formatMissingList(ev.missingLabels)}`;
+        missingTextEl.textContent = `Faltam as ${ev.totalEvaluations} avaliações: ${formatMissingList(ev.missingLabels)}`;
       } else {
         missingStripEl.hidden = true;
         missingTextEl.textContent = '';
@@ -1090,7 +1208,7 @@
       } else if (ev.statusCode === 'pending') {
         rowResMissing.hidden = false;
         resMissingLabel.textContent = 'Faltam';
-        resMissing.textContent = '4 avaliações (N1 e N2)';
+        resMissing.textContent = `${ev.totalEvaluations} avaliações (N1 e N2)`;
       } else {
         rowResMissing.hidden = true;
         resMissingLabel.textContent = 'Faltam notas';

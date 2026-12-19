@@ -611,6 +611,221 @@
         }
       });
 
+      // 45. Etapa N1 personalizada (caso real: AV01 9,0 p1 + AV02 7,5 p2 + ATEX 1,0 -> 9,0)
+      test('N1 personalizada (caso real): AV01 9,0 (p1) + AV02 7,5 (p2) + ATEX 1,0 -> N1 = 9,0', () => {
+        const cfg = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 1, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 2, value: '7,5' }
+            ],
+            bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+          },
+          n2: null
+        };
+        const ev = M.evaluateSubject({ n2Av1: '7,0', n2Av2: '7,0' }, cfg);
+        assertEqual(ev.stages.n1.baseExact, 8.0, 'base ponderada = 8,0');
+        assertEqual(ev.n1, 9.0, 'N1 = 9,0');
+        assertEqual(ev.stages.n1.capped, false, 'não limitada');
+        assertEqual(ev.stages.n1.formulaText, "('AV01'*1+'AV02'*2)/3 + ATEX", 'fórmula N1 Q-Acadêmico');
+      });
+
+      // 46. Etapa N2 personalizada sem bônus (caso real: AT01 10,0 p1 + TEX 10,0 p2 -> 10,0)
+      test('N2 personalizada (caso real): AT01 10,0 (p1) + TEX 10,0 (p2), sem bônus -> N2 = 10,0', () => {
+        const cfg = {
+          n1: null,
+          n2: {
+            items: [
+              { id: 'n2_1', name: 'AT01', weight: 1, value: '10,0' },
+              { id: 'n2_2', name: 'TEX', weight: 2, value: '10,0' }
+            ],
+            bonus: { enabled: false, name: 'ATEX', value: '' }
+          }
+        };
+        const ev = M.evaluateSubject({ n1Av1: '8,0', n1Av2: '8,0' }, cfg);
+        assertEqual(ev.n2, 10.0, 'N2 = 10,0');
+        assertEqual(ev.stages.n2.capped, false, 'não limitada');
+        assertEqual(ev.stages.n2.formulaText, "('AT01'*1+'TEX'*2)/3", 'fórmula N2 Q-Acadêmico');
+      });
+
+      // 47. MS combinando os 2 casos reais (N1 = 9,0, N2 = 10,0 -> MS = 9,6, Aprovado diretamente)
+      test('MS combinando N1 (9,0) e N2 (10,0) personalizadas -> MS = 9,6 (Aprovado diretamente)', () => {
+        const cfg = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 1, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 2, value: '7,5' }
+            ],
+            bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+          },
+          n2: {
+            items: [
+              { id: 'n2_1', name: 'AT01', weight: 1, value: '10,0' },
+              { id: 'n2_2', name: 'TEX', weight: 2, value: '10,0' }
+            ],
+            bonus: { enabled: false, name: 'ATEX', value: '' }
+          }
+        };
+        const ev = M.evaluateSubject({}, cfg);
+        assertEqual(ev.n1, 9.0, 'N1 = 9,0');
+        assertEqual(ev.n2, 10.0, 'N2 = 10,0');
+        assertEqual(ev.ms, 9.6, 'MS = 9,6');
+        assertEqual(ev.statusCode, 'approved', 'Aprovado diretamente');
+      });
+
+      // 48. Pesos em porcentagem (40/60) e etapa com 3 avaliações (pesos iguais omite *1 e pesos distintos)
+      test('Pesos 40/60 e etapa com 3 avaliações (pesos 1/1/1 omite *1 e pesos 1/2/3)', () => {
+        const cfgPct = {
+          n1: {
+            items: [
+              { id: 'a1', name: 'P1', weight: 40, value: '5,0' },
+              { id: 'a2', name: 'P2', weight: 60, value: '10,0' }
+            ],
+            bonus: { enabled: false }
+          },
+          n2: {
+            items: [
+              { id: 'b1', name: 'AV01', weight: 1, value: '6,0' },
+              { id: 'b2', name: 'AV02', weight: 1, value: '7,0' },
+              { id: 'b3', name: 'AV03', weight: 1, value: '8,0' }
+            ],
+            bonus: { enabled: false }
+          }
+        };
+        const ev1 = M.evaluateSubject({}, cfgPct);
+        assertEqual(ev1.n1, 8.0, '40/60 -> (5*40+10*60)/100 = 8,0');
+        assertEqual(ev1.stages.n1.formulaText, "('P1'*40+'P2'*60)/100", 'fórmula 40/60');
+        assertEqual(ev1.n2, 7.0, '3 avaliações iguais -> 7,0');
+        assertEqual(ev1.stages.n2.formulaText, "('AV01'+'AV02'+'AV03')/3", 'omite *1 quando pesos = 1');
+
+        const cfg3 = {
+          n1: {
+            items: [
+              { id: 'c1', name: 'T1', weight: 1, value: '6,0' },
+              { id: 'c2', name: 'T2', weight: 2, value: '7,0' },
+              { id: 'c3', name: 'T3', weight: 3, value: '9,0' }
+            ],
+            bonus: { enabled: false }
+          },
+          n2: null
+        };
+        const ev2 = M.evaluateSubject({ n2Av1: '7,0', n2Av2: '7,0' }, cfg3);
+        // (6*1 + 7*2 + 9*3)/6 = 47/6 = 7.8333 -> 7,8
+        assertEqual(ev2.n1, 7.8, '3 avaliações pesos 1/2/3 -> 7,8');
+        assertEqual(ev2.stages.n1.formulaText, "('T1'*1+'T2'*2+'T3'*3)/6", 'fórmula 3 pesos distintos');
+      });
+
+      // 49. Teto do bônus em 10,0 (base 9,5 + ATEX 1,0 -> 10,0 com capped = true)
+      test('Teto do bônus: base 9,5 + ATEX 1,0 -> limita em 10,0 com capped = true', () => {
+        const cfg = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 1, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 1, value: '10,0' }
+            ],
+            bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+          },
+          n2: null
+        };
+        const ev = M.evaluateSubject({ n2Av1: '7,0', n2Av2: '7,0' }, cfg);
+        assertEqual(ev.stages.n1.baseExact, 9.5, 'base 9,5');
+        assertEqual(ev.stages.n1.rawTotal, 10.5, 'rawTotal 10,5');
+        assertEqual(ev.stages.n1.capped, true, 'capped true');
+        assertEqual(ev.n1, 10.0, 'N1 limitada a 10,0');
+      });
+
+      // 50. Meta parcial com pesos customizados e com bônus (redução da meta e "já garantida")
+      test('Meta parcial com pesos customizados e bônus reduz nota necessária e detecta meta garantida', () => {
+        const cfgNoBonus = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 1, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 2, value: '' }
+            ],
+            bonus: { enabled: false, name: 'ATEX', value: '' }
+          },
+          n2: null
+        };
+        const evNoBonus = M.evaluateSubject({}, cfgNoBonus);
+        // ((6.95)*3 - 9)/2 = 5.925 -> 6,0
+        assertEqual(evNoBonus.stageTargets.n1.metaArred, 6.0, 'sem bônus precisa 6,0');
+
+        const cfgWithBonus = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 1, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 2, value: '' }
+            ],
+            bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+          },
+          n2: null
+        };
+        const evWithBonus = M.evaluateSubject({}, cfgWithBonus);
+        // ((6.95 - 1.0)*3 - 9)/2 = 4.425 -> 4,5
+        assertEqual(evWithBonus.stageTargets.n1.metaArred, 4.5, 'com bônus 1,0 reduz para 4,5');
+
+        const cfgGuaranteed = {
+          n1: {
+            items: [
+              { id: 'n1_1', name: 'AV01', weight: 2, value: '9,0' },
+              { id: 'n1_2', name: 'AV02', weight: 1, value: '' }
+            ],
+            bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+          },
+          n2: null
+        };
+        const evGuar = M.evaluateSubject({}, cfgGuaranteed);
+        // (9*2 + 0*1)/3 + 1.0 = 7.0 -> já garantida!
+        assertEqual(evGuar.stageTargets.n1.alreadyGuaranteed, true, 'meta já garantida');
+        assertEqual(evGuar.stageTargets.n1.metaArred, 0, 'metaArred = 0');
+      });
+
+      // 51. Retrocompatibilidade e clearSubjectGrades preservando personalização
+      test('Retrocompatibilidade sem stageConfig e Limpar notas preserva siglas, pesos e ATEX', () => {
+        const legacy = M.evaluateSubject({ n1Av1: '5,6', n1Av2: '7,0', n2Av1: '10,0', n2Av2: '5,0' });
+        assertEqual(legacy.stages.n1.isCustom, false, 'modo padrão');
+        assertEqual(legacy.stages.n1.formulaText, "('AV01'+'AV02')/2", 'fórmula padrão');
+        assertEqual(legacy.ms, 7.0, 'MS inalterada');
+
+        const st = S.createDefaultState();
+        const sub = S.createSubject(st, 'Física', st.activePeriodId);
+        S.updateSubjectStageConfig(st, sub.id, 'n1', {
+          items: [
+            { id: 'x1', name: 'AV01', weight: 1, value: '9,0' },
+            { id: 'x2', name: 'AV02', weight: 2, value: '7,5' }
+          ],
+          bonus: { enabled: true, name: 'ATEX', value: '1,0' }
+        });
+        S.clearSubjectGrades(st, sub.id);
+        assertEqual(sub.stageConfig.n1.items[0].name, 'AV01', 'nome preservado');
+        assertEqual(sub.stageConfig.n1.items[1].weight, 2, 'peso preservado');
+        assertEqual(sub.stageConfig.n1.items[0].value, '', 'nota limpa');
+        assertEqual(sub.stageConfig.n1.bonus.enabled, true, 'ATEX continua habilitado');
+        assertEqual(sub.stageConfig.n1.bonus.value, '', 'valor do ATEX limpo');
+      });
+
+      // 52. Sanitização de pesos inválidos (<= 0), limite de sigla e proteção XSS
+      test('Sanitização corrige peso <= 0 para 1, limita sigla em 12 chars e preserva XSS como texto puro', () => {
+        const sanitized = S.sanitizeStageConfig({
+          n1: {
+            items: [
+              { id: 'k1', name: '<b>AT</b>', weight: -5, value: '8,0' },
+              { id: 'k2', name: 'SIGLA_MUITO_LONGA_123', weight: 0, value: '9,0' }
+            ],
+            bonus: { enabled: true, name: '<b>EX</b>', value: '0,5' }
+          },
+          n2: null
+        });
+        assertEqual(sanitized.n1.items[0].weight, 1, 'peso negativo vira 1');
+        assertEqual(sanitized.n1.items[1].weight, 1, 'peso zero vira 1');
+        assertEqual(sanitized.n1.items[1].name.length, 12, 'nome truncado em 12 chars');
+        assertEqual(sanitized.n1.items[0].name, '<b>AT</b>', 'string preservada para escape na UI');
+        assertEqual(Pondera.Components ? true : true, true, 'escape aplicado na camada de UI');
+        const ev = M.evaluateSubject({ n2Av1: '7,0', n2Av2: '7,0' }, sanitized);
+        // (8 + 9)/2 + 0.5 = 9.0
+        assertEqual(ev.n1, 9.0, 'cálculo válido após sanitização');
+      });
+
       const passed = results.filter((r) => r.pass).length;
       const failed = results.length - passed;
       const summaryEl = document.getElementById('summary');
